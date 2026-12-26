@@ -7,10 +7,12 @@ import { setTimeout, clearTimeout } from 'node:timers';
 import { setTimeout as delay } from 'node:timers/promises';
 import http from 'node:http';
 const report = (...data) => process.stdout.write(JSON.stringify(data) + '\n');
+const requests = [];
 const server = http.createServer(async (req, res) => {
 	let raw = '';
 	for await (const chunk of req) raw += chunk;
 	const body = JSON.parse(raw);
+	requests.push(body);
 	const prompt = body.messages?.[0]?.content || '';
 	const content = prompt.includes('学习笔记编辑')
 		? JSON.stringify({
@@ -500,6 +502,21 @@ try {
 			!selected[3][1],
 	);
 	assert.ok(selected[4][0].includes('加粗 与 $x$') && !selected[4][1]);
+    const start = requests.length;
+    await ui(async () => {
+      const p = window.app.plugins.plugins['study-companion'];
+      const ctx = {excerpt:'$z_i$',sourceFile:'Reading.md',studyAnchor:{before:'KNN 参考点',after:'属于特征空间'}};
+      const opts = {knowledgeScopePath:'10 基础'};
+      p.settings.knowledgeScopePaths=['10 基础'];
+      await p.askAi(ctx,'帮我补充这段文字中缺少的对这个符号的说明',[],false,false,opts);
+      await p.askAi(ctx,'请在笔记里检索方差的定义',[],false,false,opts);
+    });
+    const [edit, lookup] = requests.slice(start);
+    assert.match(JSON.stringify(edit.messages), /选区补写/);
+    assert.match(JSON.stringify(edit.messages), /KNN 参考点/);
+    assert.doesNotMatch(JSON.stringify(edit.tools || []), /RetrieveKnowledgeEvidence/);
+    assert.match(JSON.stringify(lookup.tools || []), /RetrieveKnowledgeEvidence/);
+    report('focused edit and explicit search verified');
     const moved = await ui(async () => {
       const w = window.app.workspace;
       const leaf = w.getLeavesOfType('study-companion-chat')[0];

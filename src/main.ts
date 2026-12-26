@@ -3604,6 +3604,9 @@ export default class AiReadingCompanionPlugin extends Plugin {
       .find((message) => message.role === "user")?.content || firstQuestion;
     const turnIndex = Math.max(1, conversation.filter(turn => turn.role === "user").length);
     const questionToolNeeds = determineQuestionToolNeeds(latestQuestion);
+    const focusedEdit = Boolean(context.excerpt) && !questionToolNeeds.localKnowledge &&
+      !questionToolNeeds.webSearch && !/检索|查找|搜[索一下]|查阅|依据|参考资料|其他笔记|search|look up/i.test(latestQuestion) &&
+      /补充|补全|补写|补上|改写|润色|缺少|符号说明|rewrite|fill in|missing notation/i.test(latestQuestion);
 
     // Query Understanding：追问轮用 LLM resolver（规则回退），首轮直接规则版（省一次调用）。
     // 正则路由结果降级为 hint（显式搜索意图），不再拥有"是否创建检索器"的最终决定权。
@@ -3632,7 +3635,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
       explicitWebSearch: questionToolNeeds.webSearch,
     };
     const resolvedQuestion =
-      turnIndex > 1
+      !focusedEdit && turnIndex > 1
         ? await resolveQuestionWithModel({
             ...resolverInput,
             callModel: async (systemPrompt, userPrompt) => {
@@ -3696,7 +3699,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
         ? requestedKnowledgeScope
         : "";
     // Authorization grants tool access. Only an explicit request or model plan preloads notes.
-    const knowledgeRetriever = knowledgeScopePath
+    const knowledgeRetriever = !focusedEdit && knowledgeScopePath
       ? new KnowledgeScopeRetriever({
           app: this.app,
           scopePath: knowledgeScopePath,
@@ -3930,9 +3933,11 @@ export default class AiReadingCompanionPlugin extends Plugin {
     //  - M04：无检索轮捏造"检索到了 A08 User profile 等不存在小节"→ 只能引用真实返回的来源
     //  - M01：追问轮只输出"让我再查一下"就结束 → 禁止裸宣告句收尾
     const readingIntegrityRules = [
+      "Answer the question directly. Do not list search steps or irrelevant matches. Mention limitations only when they affect the answer.",
+      focusedEdit ? "选区补写：先给可直接插入的简短 Markdown，沿用原文符号，只补缺失内容。若无法判断所指符号，只问一个澄清问题。不要自行推测模型架构、引入无关章节或重复原文。必要假设单独简述。" : "",
       "Answer integrity rules:",
       "- Cite only note sources that were actually returned by the retrieval tool this run, already quoted in the conversation, or present in the selected passage. Never present invented notes, sections, or headings as retrieved material.",
-      "- If this turn performed no new retrieval, answer from the selected passage and evidence already shown in the conversation, and say so plainly instead of implying a fresh lookup.",
+      "- If this turn performed no new retrieval, answer from the selected passage and evidence already shown in the conversation, without implying a fresh lookup.",
       "- Never end an answer with a bare announcement such as 'let me check the notes'. Either call the retrieval tool, or answer completely from the available material and state the limits.",
       "- Evidence blocks labeled Identity: personal_knowledge are the user's own recorded understanding (user cognition). Use them to calibrate explanations and anticipate what the user already believes, but keep them distinct from the article's claims and never treat them alone as objective fact.",
       "- The block labeled 'Reader notes on this document' lists excerpts the user explicitly confirmed in earlier reading sessions (user cognition, dated). Reference them as what the user previously confirmed, keep them distinct from the current article text, and when one conflicts with the article, surface the conflict together with the note's date instead of silently following either side.",
@@ -4008,7 +4013,9 @@ export default class AiReadingCompanionPlugin extends Plugin {
       },
       context: {
         systemPrompt: effectiveSystemPrompt,
-        selectedPassage: String(context.excerpt || ""),
+        selectedPassage: focusedEdit && context.studyAnchor
+          ? [context.studyAnchor.before?.split("\n").at(-1), "【选区】" + context.excerpt, context.studyAnchor.after?.split("\n")[0]].join("\n")
+          : String(context.excerpt || ""),
         conversationOrQuestion: conversation,
         questionHistory: archiveHits
           ? [
@@ -4026,7 +4033,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
       imageReferences,
       prepareImageParts: (references, imageSignal, budgets) =>
         this.makeImageMessageParts(references, imageSignal, budgets),
-      complexQuestionMode: configuredComplexMode,
+      complexQuestionMode: focusedEdit ? "off" : configuredComplexMode,
       initialSources: collectedSources,
       getLocalSources: () =>
         knowledgeRetriever ? knowledgeRetriever.getUsedSources() : [],

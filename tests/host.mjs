@@ -68,6 +68,10 @@ for (const f of ['main.js', 'styles.css', 'manifest.json'])
 	fs.copyFileSync(f, path.join(plugin, f));
 json(plugin, 'data.json', {
 	aiConversationOpenMode: 'sidebar',
+	langfuseEnabled: true,
+	langfuseHost: 'http://127.0.0.1:' + server.address().port,
+	langfusePublicKey: 'fixture',
+	langfuseSecretKey: 'fixture',
 	aiProvider: 'custom',
 	aiModel: 'fixture',
 	aiBaseUrl: 'http://127.0.0.1:' + server.address().port + '/v1',
@@ -176,6 +180,9 @@ try {
 		),
 	);
 	await delay(650);
+	const migrated = JSON.parse(fs.readFileSync(path.join(plugin, 'data.json'), 'utf8'));
+	assert.ok(!Object.keys(migrated).some(key => key.startsWith('langfuse')));
+	assert.equal(migrated.aiModel, 'fixture');
 	report(
 		await evaluate(
 			`(()=>{const p=[...document.querySelectorAll(".markdown-preview-view p")].find(x=>x.textContent.includes("这里需要"));if(!p)return "no p";const r=document.createRange(),text=p.firstChild;r.setStart(text,6);r.setEnd(text,8);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true,clientX:300,clientY:300}));const btn=document.querySelector(".study-reading-action");btn?.click();return [sel.toString(),!!btn]})()`,

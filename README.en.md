@@ -7,6 +7,10 @@ English · [简体中文](README.md)
 
 Select a passage in Obsidian, ask follow-up questions and turn the discussion into linked notes you can revisit.
 
+**Origin and contributors** — Study Companion is a derivative of [AI Reading Companion 1.2.1](https://github.com/antsally9-dev/ai-reading-companion/tree/11f96de27736ff3458015a65e589abd9260bb665), licensed under [Apache 2.0](LICENSE). Original author [antsally9-dev](https://github.com/antsally9-dev) is credited as an upstream contributor for the reading conversation, model integrations, folder retrieval and excerpt drafts.
+
+[05ZYT30](https://github.com/05ZYT30) independently maintains this fork. It adds learning outcomes, question and concept pages, reviewed links in the source text, backups and follow-up review. It also changes retrieval decisions and the sidebar. See [source provenance](UPSTREAM.md).
+
 **Obsidian desktop 1.11.4+** · [Releases](https://github.com/05ZYT30/study-companion/releases) · [Build and contribute](CONTRIBUTING.en.md) · [Apache 2.0](LICENSE)
 
 | While reading | What you can do |
@@ -20,7 +24,7 @@ Select a passage in Obsidian, ask follow-up questions and turn the discussion in
 
 ## Install
 
-1. Download an installable ZIP such as `study-companion-0.1.0.zip` from [Releases](https://github.com/05ZYT30/study-companion/releases). GitHub's Source code archives require a build. If there is no release yet, [build locally](CONTRIBUTING.en.md).
+1. Download an installable ZIP such as `study-companion-0.1.1.zip` from [Releases](https://github.com/05ZYT30/study-companion/releases). GitHub's Source code archives require a build. If there is no release yet, [build locally](CONTRIBUTING.en.md).
 2. Extract into `.obsidian/plugins/` in a test vault. Check for an extra nested folder.
 
 ```text
@@ -171,6 +175,9 @@ The model can call the retrieval tool when needed. For follow-ups, the plugin al
 
 ## Data and license
 
-- Questions, follow-ups and drafting may send the selection, surrounding context, conversation or retrieved excerpts to the configured model. Web search can also send queries to a search service. Redact sensitive material first.
+- The plugin is free. In-app AI chat and drafting require a working model endpoint. DeepSeek, OpenAI, Kimi Coding, GLM Coding Plan, Volcengine Ark or your custom endpoint may require an account, payment or an API key. Model credits are not included.
+- Model requests can include selections, surrounding text, selected images, conversation history, confirmed preferences and retrieved passages. With folder retrieval enabled, excerpts may be sent without an explicit search prompt. Choose the current-document-only option to exclude other notes.
+- Optional web search sends queries to your model provider or configured search service (Tavily, Brave, Exa, Serper, plan adapters, SearXNG or remote MCP). Fallback providers may receive queries. Page fetching contacts the result websites. Provider charges and retention policies apply.
+- Version 0.1.1 removes client telemetry. Upgrading clears the old Langfuse host and keys from plugin settings while retaining model and search configurations. Back up those credentials first if needed.
+- In a vault with a Git repository at its root, the plugin invokes system Git to check target files before saving. Staging and committing require the local commit option. Git can read user and system configuration outside the vault and execute configured hooks. The plugin does not push.
 - Local conversations have capacity and retention limits. Inspect previews before saving. Targeted backups of modified files are stored under `.note-backups/` in the vault. Keep independent backups of important material.
-- Adapted from [AI Reading Companion](https://github.com/antsally9-dev/ai-reading-companion). See [source provenance](UPSTREAM.md) and [license](LICENSE).

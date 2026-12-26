@@ -31,6 +31,10 @@ for (const path of expectedFiles) {
   }
 }
 
+if (existsSync("main.js") && /\/api\/public\/(?:otel|ingestion)|startLangfuseTrace|flushLangfuseTelemetry/.test(readFileSync("main.js", "utf8"))) {
+  fail("Client trace exporters must not ship in the plugin.");
+}
+
 const mainBytes = existsSync("main.js") ? statSync("main.js").size : 0;
 const releaseBytes = expectedFiles.reduce(
   (total, path) => total + (existsSync(path) ? statSync(path).size : 0),

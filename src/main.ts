@@ -93,12 +93,6 @@ import { determineQuestionToolNeeds } from "./question-routing";
 import { resolveQuestion, resolveQuestionWithModel } from "./query-understanding";
 import { sanitizeCitations } from "./citation-sanitizer";
 import { checkClaimedQuotes } from "./faithfulness-check";
-import {
-  configureLangfuseTelemetry,
-  endLangfuseTrace,
-  flushLangfuseTelemetry,
-  startLangfuseTrace,
-} from "./langfuse-telemetry";
 
 const AI_CHAT_VIEW_TYPE = "study-companion-chat";
 const MAX_IMAGE_COUNT = 9;
@@ -735,56 +729,7 @@ const DEFAULT_SETTINGS = {
   targetSectionHeading: "AI excerpts",
   autoCreateTargetSection: true,
   saveTemplate: DEFAULT_SAVE_TEMPLATE,
-  langfuseEnabled: false,
-  langfuseHost: "http://localhost:3000",
-  langfusePublicKey: "",
-  langfuseSecretKey: "",
 };
-
-/**
- * 组装遥测用的上下文摘要（contextDigest，方案 B）。
- * 只保留问答对的前 200 字、选段长度等摘要信息——完整 context 留在插件内存，
- * 不上报（隐私红线：不批量外发本地笔记/历史内容，judge 判分够用即可）。
- */
-function buildTelemetryContextDigest(
-  conversation: Array<Record<string, any>>,
-  selectedPassage: string,
-  pluginVersion: string,
-) {
-  const userIndexes = conversation
-    .map((message, index) => (message.role === "user" ? index : -1))
-    .filter((index) => index >= 0);
-  const turnIndex = Math.max(1, userIndexes.length);
-  const lastUserIndex =
-    userIndexes.length > 0 ? userIndexes[userIndexes.length - 1] : conversation.length;
-  const historyTurns: Array<{ question: string; answer: string }> = [];
-  let pendingQuestion: string | null = null;
-  for (const message of conversation.slice(0, lastUserIndex)) {
-    const content = String(message.content || "");
-    if (message.role === "user") {
-      pendingQuestion = content.slice(0, 200);
-    } else if (message.role === "assistant" && pendingQuestion !== null) {
-      historyTurns.push({
-        question: pendingQuestion,
-        answer: content.slice(0, 200),
-      });
-      pendingQuestion = null;
-    }
-  }
-  if (pendingQuestion !== null) {
-    historyTurns.push({ question: pendingQuestion, answer: "" });
-  }
-  return {
-    turnIndex,
-    historyTurns: historyTurns.slice(-5),
-    historyMessageCount: lastUserIndex,
-    selectedPassage: {
-      present: selectedPassage.length > 0,
-      length: selectedPassage.length,
-    },
-    pluginVersion,
-  };
-}
 
 export default class AiReadingCompanionPlugin extends Plugin {
   settings: any;
@@ -1407,6 +1352,13 @@ export default class AiReadingCompanionPlugin extends Plugin {
     >;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
     let shouldPersistMigration = false;
+    // Remove retired trace credentials on upgrade without touching model or search profiles.
+    for (const key of ["langfuseEnabled", "langfuseHost", "langfusePublicKey", "langfuseSecretKey"]) {
+      if (Object.prototype.hasOwnProperty.call(loaded, key)) {
+        delete this.settings[key];
+        shouldPersistMigration = true;
+      }
+    }
     this.settings.uiLanguage =
       this.settings.uiLanguage === "zh-CN" ? "zh-CN" : "en";
     this.settings.webSearchExecutionMode = [
@@ -3627,11 +3579,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
     const latestQuestion = [...conversation]
       .reverse()
       .find((message) => message.role === "user")?.content || firstQuestion;
-    const telemetryDigest = buildTelemetryContextDigest(
-      conversation,
-      String(context.excerpt || ""),
-      this.manifest.version,
-    );
+    const turnIndex = Math.max(1, conversation.filter(turn => turn.role === "user").length);
     const questionToolNeeds = determineQuestionToolNeeds(latestQuestion);
 
     // Query Understanding：追问轮用 LLM resolver（规则回退），首轮直接规则版（省一次调用）。
@@ -3653,7 +3601,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
     })();
     const resolverInput = {
       question: String(latestQuestion || ""),
-      turnIndex: telemetryDigest.turnIndex,
+      turnIndex,
       previousQuestion: previousUserQuestion,
       lastAnswerExcerpt,
       selectedPassage: String(context.excerpt || ""),
@@ -3661,7 +3609,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
       explicitWebSearch: questionToolNeeds.webSearch,
     };
     const resolvedQuestion =
-      telemetryDigest.turnIndex > 1
+      turnIndex > 1
         ? await resolveQuestionWithModel({
             ...resolverInput,
             callModel: async (systemPrompt, userPrompt) => {
@@ -3685,32 +3633,6 @@ export default class AiReadingCompanionPlugin extends Plugin {
             },
           })
         : resolveQuestion(resolverInput);
-    configureLangfuseTelemetry(
-      {
-        enabled: Boolean(this.settings.langfuseEnabled),
-        host: String(this.settings.langfuseHost || ""),
-        publicKey: String(this.settings.langfusePublicKey || ""),
-        secretKey: String(this.settings.langfuseSecretKey || ""),
-      },
-      obsidianHttpClient,
-    );
-    const telemetryTraceId = startLangfuseTrace({
-      name: "ask-question",
-      input: String(latestQuestion || "").slice(0, 4000),
-      sessionId: runOptions.sessionId !== undefined ? String(runOptions.sessionId) : undefined,
-      metadata: {
-        model,
-        apiProtocol,
-        knowledgeScopePath: runOptions.knowledgeScopePath || "",
-        webSearchEnabled: webSearchEnabled === null ? "default" : Boolean(webSearchEnabled),
-        turnIndex: telemetryDigest.turnIndex,
-        contextDigest: telemetryDigest,
-        resolvedQuery: resolvedQuestion.resolvedQuery,
-        relation: resolvedQuestion.relation,
-        retrievalPlan: resolvedQuestion.retrievalPlan,
-        freshnessRequired: resolvedQuestion.freshnessRequired,
-      },
-    });
     // P2：web verify 分流——"现在还是这样吗"类问题即使没显式说"联网"也应触发外部验证
     // （正则显式搜索意图 ∪ RetrievalPlan.web=verify）
     const webSearchRequested =
@@ -3825,7 +3747,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
     // 让局部回答也能自发挂回框架（F1/T8 隐性框架失败的对策）。
     // 状态板写错即持续污染——所以内容全部来自对话原文的浅层抽取，不做推断。
     const buildReadingState = () => {
-      if (telemetryDigest.turnIndex < 3) {
+      if (turnIndex < 3) {
         return "";
       }
       const turnPairs: Array<{ question: string; answer: string }> = [];
@@ -4029,13 +3951,11 @@ export default class AiReadingCompanionPlugin extends Plugin {
       this.settings.complexQuestionMode === "always"
         ? this.settings.complexQuestionMode
         : "auto";
-    let assistantMessage: any;
-    try {
-      assistantMessage = await new AskQuestionUseCase({
-        modelTransport: new ModelTransport({
-          httpClient: obsidianHttpClient,
-        }),
-      }).execute({
+    const assistantMessage = await new AskQuestionUseCase({
+      modelTransport: new ModelTransport({
+        httpClient: obsidianHttpClient,
+      }),
+    }).execute({
       mobile: this.isMobileApp(),
       apiProtocol,
       webSearchRoute: useHostedWebSearch
@@ -4092,95 +4012,28 @@ export default class AiReadingCompanionPlugin extends Plugin {
         error instanceof ModelTransportError && !error.retryable,
       signal,
       emit,
-      });
-      // P1 引用对账：答案返回前核验 [[..#..]]。只拦截/降级，不静默修复——
-      // 有存疑引用时在答案尾部加透明说明，让用户知道哪些引用未经核实。
-      let citationSanitizerReport: Record<string, number> | null = null;
-      if (knowledgeRetriever && typeof assistantMessage?.content === "string") {
-        const sanitized = sanitizeCitations(
-          assistantMessage.content,
-          knowledgeRetriever.getEvidenceInventory(),
-        );
-        const suspect =
-          (sanitized.report.downgraded || 0) + (sanitized.report.stripped || 0);
-        if (suspect > 0) {
-          sanitized.content += `\n\n---\n（注：本回答有 ${suspect} 处笔记引用未能在你的笔记中核实，已按存疑处理：标题存疑的降级为文件级引用，来源不明的已去除链接。相关内容请以笔记原文为准。）`;
-        }
-        // claim-scoped faithfulness：只核对"声称来自原文"的引文内容（推断/一般知识不查）
-        const faithfulness = checkClaimedQuotes(sanitized.content, [
-          ...knowledgeRetriever.getEvidenceTexts(),
-          String(context.excerpt || ""),
-        ]);
-        if (faithfulness.unverified > 0) {
-          sanitized.content += `\n（另注：有 ${faithfulness.unverified} 处被表述为"笔记/原文说"的引文，未能在本轮检索到的原文中找到对应内容，请谨慎采信。）`;
-        }
-        assistantMessage.content = sanitized.content;
-        citationSanitizerReport = {
-          ...(sanitized.report as unknown as Record<string, number>),
-          claimsChecked: faithfulness.checked,
-          claimsUnverified: faithfulness.unverified,
-          claims: faithfulness.claims.slice(0, 8),
-        } as unknown as Record<string, number>;
+    });
+    // P1 引用对账：答案返回前核验 [[..#..]]。只拦截/降级，不静默修复——
+    // 有存疑引用时在答案尾部加透明说明，让用户知道哪些引用未经核实。
+    if (knowledgeRetriever && typeof assistantMessage?.content === "string") {
+      const sanitized = sanitizeCitations(
+        assistantMessage.content,
+        knowledgeRetriever.getEvidenceInventory(),
+      );
+      const suspect =
+        (sanitized.report.downgraded || 0) + (sanitized.report.stripped || 0);
+      if (suspect > 0) {
+        sanitized.content += `\n\n---\n（注：本回答有 ${suspect} 处笔记引用未能在你的笔记中核实，已按存疑处理：标题存疑的降级为文件级引用，来源不明的已去除链接。相关内容请以笔记原文为准。）`;
       }
-      endLangfuseTrace({
-        traceId: telemetryTraceId,
-        output: String(assistantMessage?.content || "").slice(0, 4000),
-        metadata: {
-          resolver: resolvedQuestion.resolver,
-          citationSanitizer: citationSanitizerReport,
-          archivePlan: resolvedQuestion.retrievalPlan.history,
-          archiveHits: archiveHits ? archiveHits.length : 0,
-          readingStateOn: Boolean(readingState),
-          ...(readerNotesDigest
-            ? {
-                readerNotes: {
-                  count: readerNotesDigest.totalEntries,
-                  injected: readerNotesDigest.entries.length,
-                  truncated: readerNotesDigest.truncated,
-                  characters: readerNotesDigest.characters,
-                },
-              }
-            : {}),
-          rounds: Number(assistantMessage?.runtimeMetrics?.rounds || 0),
-          sourceCount: Array.isArray(assistantMessage?.sources)
-            ? assistantMessage.sources.length
-            : 0,
-          retrievedPaths: [
-            ...(
-              (assistantMessage?.sources || []) as Array<{
-                path?: string;
-                url?: string;
-              }>
-            ).map((source) => source.path || source.url || ""),
-            ...(
-              (assistantMessage?.contextReceipt?.localSources || []) as Array<{
-                path?: string;
-              }>
-            ).map((source) => source.path || ""),
-          ]
-            .filter(Boolean)
-            .slice(0, 10),
-          // 块级证据（P0-E）：确定性初检没有 tool span，靠这里把 chunk 级命中暴露给评测
-          retrievedEvidence: (
-            (assistantMessage?.contextReceipt?.localSources || []) as Array<{
-              path?: string;
-              title?: string;
-              heading?: string;
-            }>
-          )
-            .filter((source) => source.path)
-            .map((source) => ({
-              path: source.path,
-              heading: String(source.heading || ""),
-            }))
-            .slice(0, 10),
-        },
-      });
-    } catch (error) {
-      endLangfuseTrace({ traceId: telemetryTraceId, error });
-      throw error;
-    } finally {
-      await flushLangfuseTelemetry();
+      // claim-scoped faithfulness：只核对"声称来自原文"的引文内容（推断/一般知识不查）
+      const faithfulness = checkClaimedQuotes(sanitized.content, [
+        ...knowledgeRetriever.getEvidenceTexts(),
+        String(context.excerpt || ""),
+      ]);
+      if (faithfulness.unverified > 0) {
+        sanitized.content += `\n（另注：有 ${faithfulness.unverified} 处被表述为"笔记/原文说"的引文，未能在本轮检索到的原文中找到对应内容，请谨慎采信。）`;
+      }
+      assistantMessage.content = sanitized.content;
     }
     assistantMessage.runPlan.questionRouting = {
       localKnowledge: Boolean(knowledgeRetriever),
@@ -9797,73 +9650,6 @@ class AiReadingCompanionSettingTab extends PluginSettingTab {
               await this.plugin.saveSettings();
             });
           text.inputEl.rows = 4;
-          text.inputEl.addClass("ai-agent-setting-wide");
-        });
-    }
-
-    new Setting(containerEl).setName(t("Langfuse telemetry")).setHeading();
-
-    new Setting(containerEl)
-      .setName(t("Send traces to Langfuse"))
-      .setDesc(
-        t(
-          "When enabled, each question sends a trace (question, answer, model usage, tool calls) to the configured Langfuse project. Intended for a self-hosted instance; the secret key is stored in plain data.json, so never use a production cloud key here.",
-        ),
-      )
-      .addToggle((toggle) => {
-        toggle
-          .setValue(this.plugin.settings.langfuseEnabled === true)
-          .onChange(async (value) => {
-            this.plugin.settings.langfuseEnabled = value;
-            await this.plugin.saveSettings();
-            this.rerenderSettingsPreservingScroll();
-          });
-      });
-
-    if (this.plugin.settings.langfuseEnabled === true) {
-      new Setting(containerEl)
-        .setName(t("Langfuse host"))
-        .setDesc(
-          t("Base URL of your Langfuse deployment, without a trailing slash."),
-        )
-        .addText((text) => {
-          text
-            .setPlaceholder("http://localhost:3000")
-            .setValue(this.plugin.settings.langfuseHost || "")
-            .onChange(async (value) => {
-              this.plugin.settings.langfuseHost = value.trim();
-              await this.plugin.saveSettings();
-            });
-          text.inputEl.addClass("ai-agent-setting-wide");
-        });
-
-      new Setting(containerEl)
-        .setName(t("Public key"))
-        .setDesc(t("From the Langfuse project settings, API keys section."))
-        .addText((text) => {
-          text
-            .setValue(this.plugin.settings.langfusePublicKey || "")
-            .onChange(async (value) => {
-              this.plugin.settings.langfusePublicKey = value.trim();
-              await this.plugin.saveSettings();
-            });
-          text.inputEl.addClass("ai-agent-setting-wide");
-        });
-
-      new Setting(containerEl)
-        .setName(t("Secret key"))
-        .setDesc(
-          t(
-            "Stored in plain data.json. Use a self-hosted instance or a dedicated test project only.",
-          ),
-        )
-        .addText((text) => {
-          text
-            .setValue(this.plugin.settings.langfuseSecretKey || "")
-            .onChange(async (value) => {
-              this.plugin.settings.langfuseSecretKey = value.trim();
-              await this.plugin.saveSettings();
-            });
           text.inputEl.addClass("ai-agent-setting-wide");
         });
     }

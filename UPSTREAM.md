@@ -7,3 +7,5 @@ This repository is a modified source snapshot of [AI Reading Companion](https://
 Study Companion modifies the plugin identity, settings, user interface, context-aware folder retrieval and tool routing, build and test infrastructure. It adds selection anchors, learning outcomes, reviewed Markdown changes, backups, optional local Git commits and follow-up review. The desktop build pools static text and translations as Brotli-compressed JSON.
 
 The reading sidebar uses compact answer actions and message-specific learning controls. The review dialog separates conversation excerpts, draft pages and file changes.
+
+Version 0.1.1 removes the upstream Langfuse client, its settings and trace hooks from model and tool calls.

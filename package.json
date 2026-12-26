@@ -1,7 +1,7 @@
 {
   "name": "study-companion",
-  "version": "0.1.0",
-  "description": "Discuss selected passages and collect learning notes in Obsidian.",
+  "version": "0.1.1",
+  "description": "Ask AI about selected passages, turn discussions into linked Markdown notes, and revisit unresolved questions.",
   "main": "main.js",
   "type": "module",
   "scripts": {

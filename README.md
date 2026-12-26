@@ -7,6 +7,10 @@
 
 在 Obsidian 里选中一句没读懂的话，围绕它追问，再把讨论整理成能从原文跳转、能继续复习的笔记。
 
+**项目来源与贡献者**　Study Companion 是 [antsally9-dev](https://github.com/antsally9-dev) 开发的 [AI Reading Companion 1.2.1](https://github.com/antsally9-dev/ai-reading-companion/tree/11f96de27736ff3458015a65e589abd9260bb665) 的衍生插件，采用 [Apache 2.0](LICENSE) 许可。原作者 antsally9-dev 是本项目的上游代码贡献者，阅读对话、模型接入、文件夹检索和摘录草稿沿用其工作。
+
+[05ZYT30](https://github.com/05ZYT30) 独立维护本分支，新增理解状态、问题页与知识页整理、原文双链预览、备份和复习，并调整了检索决策和侧栏。详见[源码来源与改动](UPSTREAM.zh-CN.md)。
+
 **桌面版 Obsidian 1.11.4+** · [下载版本](https://github.com/05ZYT30/study-companion/releases) · [贡献与构建](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
 | 阅读时遇到的情况 | 可以怎么做 |
@@ -20,7 +24,7 @@
 
 ## 安装
 
-1. 在 [Releases](https://github.com/05ZYT30/study-companion/releases) 选择一个版本，下载例如 `study-companion-0.1.0.zip` 的安装包。GitHub 自动生成的 Source code 是源码，若还没有发布版本，可按[构建说明](CONTRIBUTING.md)自行打包。
+1. 在 [Releases](https://github.com/05ZYT30/study-companion/releases) 选择一个版本，下载例如 `study-companion-0.1.1.zip` 的安装包。GitHub 自动生成的 Source code 是源码，若还没有发布版本，可按[构建说明](CONTRIBUTING.md)自行打包。
 2. 解压到测试库的 `.obsidian/plugins/`。检查目录层级，确保没有多套一层文件夹。
 
 ```text
@@ -171,6 +175,9 @@
 
 ## 数据与许可
 
-- 提问、追问和整理会向所选模型服务发送相关选区、上下文、对话或检索片段。启用联网搜索还会向对应服务发送查询。敏感资料请先脱敏。
+- 插件免费。内置 AI 问答与整理需要可用的模型接口。DeepSeek、OpenAI、Kimi Coding、GLM Coding Plan、火山方舟或自定义接口可能要求注册、付费或提供 API 密钥。插件不提供模型额度。
+- 模型请求可能包含选区、上下文、所选图片、对话、已确认的偏好和检索到的笔记片段。启用文件夹检索后，无需明确要求搜索就可能发送相关片段。使用「仅当前文档」可排除其他笔记。
+- 可选联网搜索由模型服务商或所选独立服务（Tavily、Brave、Exa、Serper、套餐适配器、SearXNG 或远程 MCP）处理。查询可能传给备用服务，读取网页时会访问结果链接。费用与数据保留规则取决于各服务商。
+- 从 0.1.1 起移除客户端遥测。升级时会从插件设置中清除旧 Langfuse 地址和密钥，不影响模型和搜索配置。需要保留这些凭证时，请先自行备份。
+- 若库根目录存在 Git 仓库，保存前会调用系统 Git 检查目标文件状态。仅在选择本地提交时才执行暂存和提交。Git 可能读取库外的系统和用户配置，并运行本机配置的钩子。插件不执行推送。
 - 对话保存在本地，受容量和保留期限制。写入前请检查预览。修改已有文件会保留定向备份，位于库内 `.note-backups/`。重要资料仍建议自行备份。
-- 基于 [AI Reading Companion](https://github.com/antsally9-dev/ai-reading-companion) 修改。详见[来源与改动](UPSTREAM.zh-CN.md)及[许可证](LICENSE)。

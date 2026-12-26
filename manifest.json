@@ -1,9 +1,9 @@
 {
   "id": "study-companion",
   "name": "Study Companion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.11.4",
-  "description": "Discuss selected passages and collect learning notes in Obsidian.",
+  "description": "Ask AI about selected passages, turn discussions into linked Markdown notes, and revisit unresolved questions.",
   "author": "Study Companion contributors",
   "isDesktopOnly": true
 }

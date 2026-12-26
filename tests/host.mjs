@@ -517,6 +517,33 @@ try {
     assert.doesNotMatch(JSON.stringify(edit.tools || []), /RetrieveKnowledgeEvidence/);
     assert.match(JSON.stringify(lookup.tools || []), /RetrieveKnowledgeEvidence/);
     report('focused edit and explicit search verified');
+    await ui(async()=> {
+      const vault = window.app.vault;
+      await vault.createFolder('Other');
+      await vault.create('Other/Variance.md', '# Other\\n\\nContent ^part');
+    });
+    const tryLinks = async () => ui(async () => {
+      const a = window.app;
+      const v = a.workspace.getLeavesOfType('study-companion-chat')[0].view;
+      const src = {path:'10 基础/Variance.md', title:'Variance', heading:'前置知识'};
+      const m = {id: 700,role:'assistant',content:'[[Reading#示例|别名]] [[Missing-file]] [[Other/Variance#^part|same name]] [Web](https://example.com)',sources:[src],contextReceipt:{sections:[],localSources:[src]}};
+      v.appendMessage(m);
+      await new Promise(r=>window.setTimeout(r,400));
+      const links = m.el.querySelectorAll('a.internal-link');
+      const paths = [];
+      const opened = [];
+      const original = a.workspace.openLinkText;
+      a.workspace.openLinkText = function(target,...args) {opened.push(target);return original.call(this,target,...args)};
+      try { for(const idx of [0,2,3,4,1]){
+        if(idx===4) links[idx].dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+        else links[idx].click();
+        await new Promise(r=>window.setTimeout(r,275));
+        paths.push(a.workspace.getActiveFile()?.path);
+      } } finally { a.workspace.openLinkText = original; }
+      return [opened,paths[0],paths[1],paths[2],paths[3],!!a.vault.getFileByPath('Missing-file.md'),!!m.el.querySelector('a.external-link')];
+    });
+    const expected = [['Reading.md#示例','Other/Variance.md#^part','10 基础/Variance.md#前置知识','10 基础/Variance.md#前置知识'],'Reading.md','Other/Variance.md','10 基础/Variance.md','10 基础/Variance.md',false,true];
+    assert.deepEqual(await tryLinks(), expected);
     const moved = await ui(async () => {
       const w = window.app.workspace;
       const leaf = w.getLeavesOfType('study-companion-chat')[0];
@@ -533,6 +560,8 @@ try {
       return [stayed,leaf.view.containerEl.ownerDocument !== document, before === leaf.view.context.excerpt, count === leaf.view.sessions.length, w.getLeavesOfType('study-companion-chat').length];
     });
     report('popout',moved);
+    assert.deepEqual(await tryLinks(), expected);
+    report('sidebar and popout links verified');
     assert.deepEqual(moved,[true,true,true,true,1]);
     await evaluate(`app.plugins.disablePlugin("study-companion")`);
     assert.equal(fs.readFileSync(path.join(vault,'10 基础/方差的定义是什么.md'),'utf8'),revised);

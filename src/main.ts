@@ -8698,6 +8698,23 @@ class AiQuestionView extends ItemView {
     });
 
     const card = row.createDiv({ cls: "ai-agent-message-card" });
+    const sourcePath = this.context.sourceFile || "";
+    const follow = (event: MouseEvent | KeyboardEvent) => {
+      const link = (event.target as Element)?.closest?.("a.internal-link");
+      if (!link || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const target = (link.getAttribute("data-href") || link.getAttribute("href") || "").split("|")[0];
+      const [name, ...parts] = target.split("#");
+      const exact = link.getAttribute("data-study-path");
+      const file = exact ? this.app.vault.getFileByPath(exact) :
+        name ? this.app.metadataCache.getFirstLinkpathDest(name, sourcePath) : this.app.vault.getFileByPath(sourcePath);
+      if (!file || file.extension !== "md") { new Notice("无法定位引用的笔记，未创建文件。"); return; }
+      const mode = event.ctrlKey || event.metaKey ? "tab" : this.plugin.settings.internalLinkOpenMode;
+      void this.plugin.openInternalLink([file.path, ...parts].join("#"), sourcePath, mode === "current" ? false : mode);
+    };
+    card.addEventListener("click", follow, true);
+    card.addEventListener("keydown", (event: KeyboardEvent) => { if (event.key === "Enter") follow(event); }, true);
     if (message.role === "assistant" && message.externalResponse) {
       const provider = message.externalProvider === "chatgpt"
         ? "ChatGPT"
@@ -8722,7 +8739,10 @@ class AiQuestionView extends ItemView {
       this.context.sourceFile,
       this.renderComponent,
     )
-      .then(() => this.scrollConversation())
+      .then(() => {
+        for (const link of body.querySelectorAll("a.internal-link")) link.setAttribute("tabindex", "0");
+        this.scrollConversation();
+      })
       .catch((error) => {
         body.setText(message.content);
         console.error("Study Companion: render message markdown", error);
@@ -8748,6 +8768,13 @@ class AiQuestionView extends ItemView {
 
     this.updateTurnCounter();
     this.scrollConversation();
+  }
+
+  renderStudyCitation(item, source) {
+    const target = source.path + (source.heading ? "#" + source.heading : "");
+    item.createEl("a", { cls: "internal-link", text: (source.title || source.path) +
+      (source.heading ? " › " + source.heading : ""), href: target,
+      attr: { "data-href": target, "data-study-path": source.path } });
   }
 
   renderContextReceipt(message, card) {
@@ -8779,9 +8806,10 @@ class AiQuestionView extends ItemView {
       });
       const sourceList = sources.createEl("ul");
       for (const source of receipt.localSources) {
-        sourceList.createEl("li", {
-          text: `${source.title || source.path} · ${source.identity} · ${source.epistemicStatus}`,
-        });
+        const item = sourceList.createEl("li");
+        if (source.path) this.renderStudyCitation(item, source);
+        else item.createSpan({ text: source.title });
+        item.createSpan({ text: [source.identity, source.epistemicStatus].filter(Boolean).map(v => " · " + v).join("") });
       }
     }
     details.createEl("p", {
@@ -8906,6 +8934,7 @@ class AiQuestionView extends ItemView {
     const list = details.createEl("ol", { cls: "ai-agent-source-list" });
     for (const source of sources) {
       const item = list.createEl("li", { cls: "ai-agent-source-item" });
+      if (source.path && !source.url) { this.renderStudyCitation(item, source); continue; }
       let safeUrl = "";
       try {
         safeUrl = this.plugin.parseWebSourceUrl(source.url).toString();

@@ -2,9 +2,9 @@
 /* Hallmark · macrostructure: Workbench · genre: modern-minimal · tone: technical/utilitarian · palette: Obsidian host + restrained orange · enrichment: none */
 .workspace-leaf-content .view-content.ai-agent-chat-content,
 .ai-agent-chat-content {
-  --arc-font-ui: var(--font-interface-theme);
-  --arc-font-reading: var(--font-text-theme);
-  --arc-font-code: var(--font-monospace-theme);
+  --arc-font-ui: var(--font-interface);
+  --arc-font-reading: var(--font-text);
+  --arc-font-code: var(--font-monospace);
   --arc-space-1: var(--size-4-1, 0.25rem);
   --arc-space-2: var(--size-4-2, 0.5rem);
   --arc-space-3: var(--size-4-3, 0.75rem);
@@ -3632,3 +3632,226 @@
 .study-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35vh; overflow: auto; user-select: text; }
 .study-reading-action { position: fixed; z-index: var(--layer-menu); background: var(--interactive-accent); color: var(--text-on-accent); }
 .study-outcomes[hidden] { display: none; }
+
+/* Keep the reading pane usable at the default sidebar width. */
+.ai-agent-chat-content .ai-agent-chat-title-group h2 {
+  font: 600 var(--font-ui-medium)/1.4 var(--font-interface);
+  letter-spacing: normal;
+}
+.ai-agent-chat-content button.ai-agent-session-drawer-trigger,
+.ai-agent-chat-content button.ai-agent-compact-tab,
+.ai-agent-chat-content button.ai-agent-message-action {
+  background: transparent;
+  color: var(--text-muted);
+  border: 0;
+  box-shadow: none;
+}
+.ai-agent-chat-content :is(.ai-agent-message-action, .ai-agent-session-drawer-trigger, .ai-agent-compact-tab):hover:not(:disabled) {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.ai-agent-chat-content button.ai-agent-compact-tab[aria-selected="true"] {
+  color: var(--text-accent);
+}
+.ai-agent-chat-content .ai-agent-message-actions { gap: 4px; }
+.ai-agent-chat-content .ai-agent-composer { min-width: 0; }
+.ai-agent-chat-content .study-progress {
+  gap: 4px;
+  margin-bottom: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.study-progress > span:empty { display: none; }
+.study-progress > span:not(:empty) { width: 100%; }
+.study-progress button, button.study-reading-action {
+  display: inline-flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 4px;
+  box-shadow: none;
+  border-radius: var(--radius-m);
+}
+.study-progress button {
+  flex: 1;
+  min-width: max-content;
+  font-size: var(--font-ui-smaller);
+  padding: 0 5px;
+  background: var(--background-secondary);
+}
+.study-progress button span, button.study-reading-action span {
+  display: flex;
+  color: inherit;
+  --icon-size: 14px;
+}
+.study-progress button:nth-of-type(2) svg { color: var(--color-green); }
+.study-progress button:last-child svg { color: var(--color-orange); }
+button.study-reading-action {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  padding: 0 12px;
+  box-shadow: var(--shadow-s);
+}
+button.study-reading-action:hover { background: var(--interactive-accent-hover); }
+@container ai-agent-chat (max-width: 620px) {
+  .ai-agent-chat-content:not(.is-mobile-layout) .ai-agent-chat-header {
+    padding-right: 52px;
+    min-height: 48px;
+  }
+  .ai-agent-chat-content .ai-agent-session-drawer-trigger-wrap {
+    width: 32px;
+    right: 10px;
+    top: 8px;
+  }
+  .ai-agent-chat-content .ai-agent-conversation-topbar { display: none; }
+  .ai-agent-chat-content .ai-agent-message-action span + span { display: none; }
+  .ai-agent-chat-content button.ai-agent-message-action {
+    width: 30px;
+    height: 30px;
+    justify-content: center;
+    padding: 0;
+  }
+  .ai-agent-chat-content .ai-agent-message-action span:first-child { display: flex; }
+}
+@container ai-agent-chat (max-width: 335px) {
+  .study-progress:has(button:first-of-type:not([hidden])) button span { display: none; }
+  .study-progress button { padding: 0 3px; }
+}
+
+/* Study review uses the vault theme and stays scoped to the study modal. */
+.modal:has(.study-intro, .study-gap) {
+  width: min(680px, 94vw);
+  padding: 24px;
+}
+.modal-content:has(.study-intro, .study-gap) {
+  font-size: var(--font-ui-small);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.study-intro, .study-gap, .study-report {
+  --study-line: 1px solid var(--background-modifier-border);
+}
+.study-intro blockquote {
+  white-space: pre-wrap;
+  margin: 14px 0;
+  border-inline-start: 3px solid var(--interactive-accent);
+  padding: 10px 14px;
+  background: var(--background-secondary);
+  border-radius: 0 var(--radius-m) var(--radius-m) 0;
+  max-height: 22vh;
+  overflow: auto;
+}
+.study-intro mark {
+  background: var(--text-highlight-bg);
+  color: var(--text-normal);
+}
+.study-thread { max-height: 32vh; overflow: auto; user-select: text; }
+.study-thread > div {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  white-space: pre-wrap;
+  padding: 10px 0;
+  border-top: var(--study-line);
+}
+.study-thread span { color: var(--text-accent); font-weight: 600; }
+.study-intro details { margin: 12px 0; }
+.study-intro summary, .study-gap summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  padding: 6px 0;
+}
+.study-intro summary:hover, .study-gap summary:hover { color: var(--text-accent); }
+.study-gap {
+  border: var(--study-line);
+  border-radius: var(--radius-l);
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+.study-gap-title, .study-link-bar, .study-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.study-gap-title h3, .study-report h3 {
+  font-size: var(--font-ui-medium);
+  flex: 1 1 180px;
+  margin: 0;
+}
+.study-gap-title button {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  box-shadow: none;
+  background: var(--background-secondary);
+}
+.study-fields { margin-top: 12px; }
+.study-field {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.study-field > span, .study-link-bar > span, .study-hint, .study-intro > p {
+  color: var(--text-muted);
+}
+.study-field select, .study-fields textarea, .study-link-bar select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  font-size: var(--font-ui-small);
+}
+.study-fields textarea {
+  min-height: 58px;
+  resize: vertical;
+  padding: 8px 10px;
+  display: block;
+  margin-top: 12px;
+}
+.study-fields details { border-top: var(--study-line); }
+.study-link-bar select { flex: 1 1 170px; }
+.study-hint { margin: 10px 0; }
+.study-report:not(:empty) { margin-top: 18px; }
+.study-report h4 {
+  font-size: var(--font-ui-small);
+  margin: 18px 0 6px;
+  padding-top: 12px;
+  border-top: var(--study-line);
+}
+.modal-content pre.study-preview {
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+  padding: 12px;
+  margin: 6px 0 12px;
+  font: var(--font-ui-small)/1.6 var(--font-monospace);
+}
+.modal-content pre.study-after { border-inline-start: 3px solid var(--color-green); }
+.study-report > button { margin: 4px 8px 4px 0; }
+.study-report > p:empty { display: none; }
+.study-confirm:not(:empty) {
+  border-top: var(--study-line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.study-confirm p { flex-basis: 100%; margin: 0; }
+@media (max-width: 500px) {
+  .modal:has(.study-intro, .study-gap) { padding: 16px; }
+  .study-gap { padding: 10px; }
+  .study-field { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+}
+
+.study-progress button[hidden] { display: none; }
+.study-progress button:hover { background: var(--background-modifier-hover); }
+.ai-agent-chat-content .ai-agent-compact-tab.is-active::after { background: var(--interactive-accent); }
+.ai-agent-chat-content .ai-agent-composer:focus-within { border-color: var(--interactive-accent); }
+.study-report { scroll-margin-block-start: 20px; }
+.modal-content input.study-filter { width: 100%; }
+.study-review-list .study-outcomes {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.study-review-list .study-outcomes > span {
+  flex: 1 1 180px;
+  overflow-wrap: anywhere;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}

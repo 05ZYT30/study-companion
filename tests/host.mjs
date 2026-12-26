@@ -88,6 +88,9 @@ const child = spawn(
 		'--user-data-dir=' + profile,
 		'--remote-debugging-pipe',
 		'--disable-background-networking',
+		'--disable-renderer-backgrounding',
+		'--disable-backgrounding-occluded-windows',
+		'--disable-background-timer-throttling',
 		'--disable-gpu',
 	],
 	{
@@ -204,6 +207,8 @@ try {
 			.click(),
 	);
 	await delay(300);
+	assert.equal(await ui(() => document.querySelector('.study-intro mark')?.textContent), '方差');
+	assert.equal(await ui(() => document.querySelectorAll('.study-thread > div').length), 2);
 	report(
 		await ui(() => {
 			const btn = [...document.querySelectorAll('.modal button')].find(
@@ -214,6 +219,7 @@ try {
 		}),
 	);
 	await delay(650);
+	assert.equal(await ui(() => document.querySelectorAll(".study-gap details").length), 2);
 	report(
 		await ui(() =>
 			[...document.querySelectorAll('.modal select')].map((e) =>
@@ -389,24 +395,31 @@ try {
 		const leaf = window.app.workspace
 			.getLeavesOfType('markdown')
 			.find((leaf) => leaf.view.file?.path === 'Selections.md');
+		await window.app.workspace.revealLeaf(leaf);
 		await leaf.setViewState({
 			type: 'markdown',
 			state: { file: 'Selections.md', mode: 'preview' },
 		});
 	});
-	await delay(500);
-	const rendered = await ui(() => {
-		const a = window.app;
-		const view = a.workspace
-			.getLeavesOfType('markdown')
-			.find((leaf) => leaf.view.file?.path === 'Selections.md').view;
-		const paragraphs = [
-			...view.containerEl.querySelectorAll('.markdown-preview-view p'),
-		];
-		return paragraphs.map((p) => p.textContent);
-	});
+	// Preview rendering is asynchronous, especially on first MathJax load.
+	let rendered = [];
+	for (let attempt = 0; attempt < 40; attempt++) {
+		await delay(125);
+		rendered = await ui(() => {
+			const a = window.app;
+			const view = a.workspace
+				.getLeavesOfType('markdown')
+				.find((leaf) => leaf.view.file?.path === 'Selections.md').view;
+			const paragraphs = [
+				...view.containerEl.querySelectorAll('.markdown-preview-view p'),
+			];
+			return paragraphs.map((p) => p.textContent);
+		});
+		if (rendered.some(p => p.includes('方差和方差')) &&
+			rendered.some(p => p.includes('已有链接'))) break;
+	}
 	assert.ok(rendered.some((p) => p.includes('方差和方差')));
-		const selected = await ui(async () => {
+	const selected = await ui(async () => {
 		const a = window.app;
 		const view = a.workspace
 			.getLeavesOfType('markdown')

@@ -8,7 +8,9 @@ export function addPlanPreview(
   labels: string[], collect: (() => Choice | null)[], explanations: (string | undefined)[] = [],
 ) {
   const vault = app.vault;
-  const select = body.createEl("select", { attr: { "aria-label": "原文链接目标" } });
+  const bar = body.createDiv({ cls: "study-link-bar" });
+  bar.createSpan({ text: "原文" });
+  const select = bar.createEl("select", { attr: { "aria-label": "原文链接目标" } });
   select.createEl("option", { text: "保留原文" });
   const links: { index: number; anchor: typeof anchor; explanation?: string }[] = [];
   if (anchor) labels.forEach((label, index) => {
@@ -19,8 +21,8 @@ export function addPlanPreview(
       links.push({ index, anchor, explanation: explanations[index] });
     }
   });
-  const preview = body.createEl("button", { text: "预览文件变更" });
-  const report = body.createDiv();
+  const preview = bar.createEl("button", { text: "预览文件变更", cls: "mod-cta" });
+  const report = body.createDiv({ cls: "study-report" });
   let revision = 0;
   const invalidate = () => {
     revision++;
@@ -45,21 +47,22 @@ export function addPlanPreview(
       const changes = await planChanges(collect.map(get => get()), source, read,
         links[index]);
       if (current !== revision) return;
-      report.createEl("p", { text: "当前为预览，尚未保存。已有问题页保留历史并追加复习记录，知识页仅在选中补充时追加段落。" });
+      report.createEl("h3", { text: "文件变更预览" });
+      report.createEl("p", { cls: "study-hint", text: "尚未保存。请逐项核对，已有笔记将保留原有内容。" });
       for (const item of changes) {
         const action = item.before === null ? "新建" : item.before === item.after ? "复用" : "修改";
         report.createEl("h4", { text: action + " · " + item.path });
         if (item.before === item.after) continue;
         if (item.before !== null) report.createEl("pre", { cls: "study-preview", text: "原文\n" + item.before });
-        report.createEl("pre", { cls: "study-preview", text: item.after });
+        report.createEl("pre", { cls: "study-preview study-after", text: (item.before === null ? "" : "修改后\n") + item.after });
       }
       const check = report.createEl("button", { text: "重新核对文件版本" });
       const message = report.createEl("p");
       if (changes.some(item => item.before !== item.after)) {
-        const save = report.createEl("button", { text: "确认保存…" });
+        const save = report.createEl("button", { text: "确认保存…", cls: "mod-cta" });
         save.onclick = () => {
           save.disabled = true;
-          const confirm = report.createDiv();
+          const confirm = report.createDiv({ cls: "study-confirm" });
           confirm.createEl("p", { text: "将按上面的计划写入笔记并保留本地备份。请核对目标、公式和内容。" });
           const cancel = confirm.createEl("button", { text: "取消" });
           cancel.onclick = () => { confirm.empty(); save.disabled = false; };
@@ -80,6 +83,7 @@ export function addPlanPreview(
               }
             };
           }
+          confirm.scrollIntoView?.({ block: "nearest" });
         };
       }
       check.onclick = async () => {
@@ -96,7 +100,10 @@ export function addPlanPreview(
     } catch (error) {
       if (current === revision) report.createEl("p", { text: String(error.message || error) });
     } finally {
-      if (current === revision) preview.disabled = false;
+      if (current === revision) {
+        preview.disabled = false;
+        report.scrollIntoView?.({ block: "start" });
+      }
     }
   };
 }

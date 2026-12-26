@@ -2805,6 +2805,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
       const action = doc.createElement("button");
       action.className = "study-reading-action";
       action.textContent = "向 AI 提问";
+      setIcon(action.createSpan(), "sparkles");
       action.style.left = Math.max(0, Math.min(event.clientX, doc.defaultView.innerWidth - 130)) + "px";
       action.style.top = Math.max(0, event.clientY - 44) + "px";
       doc.querySelector(".study-reading-action")?.remove();
@@ -3102,8 +3103,8 @@ export default class AiReadingCompanionPlugin extends Plugin {
       const fields = metadataCache.getFileCache(file)?.frontmatter;
       return fields?.status === "pending" && Array.isArray(fields.tags) && fields.tags.includes("Learning/Question");
     }).sort((a, b) => b.stat.mtime - a.stat.mtime);
-    const search = body.createEl("input", { attr: { placeholder: "按标题或目录筛选", type: "search" } });
-    const results = body.createDiv();
+    const search = body.createEl("input", { cls: "study-filter", attr: { "aria-label": "按标题或目录筛选", placeholder: "按标题或目录筛选", type: "search" } });
+    const results = body.createDiv({ cls: "study-review-list" });
     const render = () => {
       results.empty();
       const matches = files.filter(file => file.path.toLowerCase().includes(search.value.trim().toLowerCase()));
@@ -5892,6 +5893,7 @@ class AiQuestionView extends ItemView {
         "aria-label": this.plugin.t("Open conversations"),
       },
     });
+    setIcon(toggleButton.createSpan(), "history");
     toggleButton.createSpan({
       cls: "ai-agent-session-drawer-trigger-label",
       text: this.plugin.t("Conversations ({{count}})", {
@@ -6344,6 +6346,7 @@ class AiQuestionView extends ItemView {
   }
 
   updateCurrentPathWorkspace() {
+    this.refreshStudyLabel?.();
     const { roots, nodes } = this.getQuestionTree();
     if (this.currentPathTitleEl) {
       this.currentPathTitleEl.textContent = nodes.length
@@ -8029,10 +8032,23 @@ class AiQuestionView extends ItemView {
       const modal = new Modal(this.app);
       const controller = new AbortController();
       modal.onClose = () => controller.abort();
-      modal.titleEl.setText("学习草稿 · 发送前核对");
+      modal.titleEl.setText("核对发送内容");
       const body = modal.contentEl;
-      body.createEl("p", { text: "确认后将下列选区、同一行前后文和当前分支发给已配置模型。生成草稿不会写入文件。" });
-      body.createEl("pre", { text: data, cls: "study-preview" });
+      const intro = body.createDiv({ cls: "study-intro" });
+      intro.createEl("p", { text: "将选区、同行上下文和当前对话发给模型。生成草稿时不会写入笔记。" });
+      const excerpt = intro.createEl("blockquote");
+      excerpt.createSpan({ text: context?.before });
+      excerpt.createEl("mark", { text: session.context.excerpt });
+      excerpt.createSpan({ text: context?.after });
+      const thread = intro.createDiv({ cls: "study-thread" });
+      for (const turn of turns) {
+        const line = thread.createDiv();
+        line.createSpan({ text: turn.role === "user" ? "你" : "AI" });
+        line.createEl("div", { text: turn.content });
+      }
+      const raw = intro.createEl("details");
+      raw.createEl("summary", { text: "查看完整发送数据" });
+      raw.createEl("pre", { text: data, cls: "study-preview" });
       const generate = body.createEl("button", { text: "发送并生成两类草稿", cls: "mod-cta" });
       const feedback = body.createEl("p");
       generate.onclick = async () => {
@@ -8064,21 +8080,26 @@ class AiQuestionView extends ItemView {
             };
           }));
           body.empty();
-          body.createEl("p", { text: "仅在本机按标题、别名、章节和显式缩写查找。请核对候选和推导，关闭后草稿不保留。" });
+          modal.titleEl.setText("整理学习笔记");
+          body.createEl("p", { cls: "study-hint", text: "请核对笔记位置和内容。关闭窗口将丢弃本次草稿。" });
           if (!folders.length) body.createEl("p", { text: "未匹配到规范第 10 节与现有目录，仅列出可复用笔记。" });
           const collect = [];
           for (const gap of gaps) {
-            body.createEl("h3", { text: gap.question });
-            const skip = body.createEl("button", { text: "跳过这个卡点" });
+            const group = body.createDiv({ cls: "study-gap" });
+            const heading = group.createDiv({ cls: "study-gap-title" });
+            heading.createEl("h3", { text: gap.question });
+            const skip = heading.createEl("button", { text: "跳过这个卡点" });
+            const fields = group.createDiv({ cls: "study-fields" });
             let skipped = false;
             skip.onclick = () => {
               skipped = !skipped;
+              fields.hidden = skipped;
               skip.setText(skipped ? "已跳过 · 恢复这个卡点" : "跳过这个卡点");
               skip.dispatchEvent(new Event("change", { bubbles: true }));
             };
             const choose = (label: string, options: string[]) => {
-              const row = body.createDiv();
-              row.createSpan({ text: label + " " });
+              const row = fields.createDiv({ cls: "study-field" });
+              row.createSpan({ text: label });
               const select = row.createEl("select", { attr: { "aria-label": label } });
               options.forEach((text, index) => select.createEl("option", { text, value: String(index) }));
               return select;
@@ -8100,11 +8121,11 @@ class AiQuestionView extends ItemView {
             };
             const question = target("问题页", gap.question, session.context.reviewPath);
             const concept = target("知识页", gap.concept, session.context.reviewConcept);
-            const answer = body.createEl("textarea", { attr: {
+            const answer = fields.createEl("textarea", { attr: {
               "aria-label": "自测作答", placeholder: "自测（可选）：" + gap.quiz, maxlength: "2000",
             } });
             const result = choose("自测结果", ["未填写", "通过", "未通过", "待核对"]);
-            const supplement = body.createDiv({ cls: "study-outcomes" });
+            const supplement = fields.createDiv({ cls: "study-outcomes" });
             const sections = [["原理与推导", gap.principle], ["完整例题", gap.example], ["迁移自测", gap.quiz]];
             const additions = sections.map(([title]) => {
               const label = supplement.createEl("label");
@@ -8112,9 +8133,14 @@ class AiQuestionView extends ItemView {
               label.createSpan({ text: "追加" + title });
               return box;
             });
-            const warning = body.createEl("p");
-            const q = body.createEl("pre", { cls: "study-preview" });
-            const k = body.createEl("pre", { cls: "study-preview" });
+            const warning = fields.createEl("p", { cls: "study-hint" });
+            const draftPanel = (text: string) => {
+              const panel = fields.createEl("details");
+              panel.createEl("summary", { text });
+              return panel.createEl("pre", { cls: "study-preview" });
+            };
+            const q = draftPanel("问题页草稿");
+            const k = draftPanel("知识页草稿");
             const refresh = () => {
               const page = concept.current();
               supplement.hidden = page?.kind !== "reuse";
@@ -8204,18 +8230,24 @@ class AiQuestionView extends ItemView {
     });
 
     const composer = panel.createDiv({ cls: "ai-agent-composer" });
-    const actions = composer.createDiv({ cls: "study-outcomes" });
+    const actions = composer.createDiv({ cls: "study-outcomes study-progress" });
     const state = actions.createSpan({ attr: { "aria-live": "polite" } });
+    const preview = actions.createEl("button", { text: "整理草稿", attr: { type: "button" } });
     const updateLabel = () => {
-      const mark = this.activeSession?.studyMark;
+      const session = this.activeSession;
+      const endpoint = this.viewedMessageId ?? this.activePathMessageId;
+      const mark = (session?.studyMarks || [session?.studyMark]).find(item => item && item.messageId === endpoint);
+      actions.hidden = endpoint == null || this.isRequesting;
+      preview.hidden = !mark;
       state.setText(mark ? (mark.status === "understood" ? "已理解（自述）" : "待理解") + " · #" + mark.messageId : "");
     };
     this.refreshStudyLabel = updateLabel;
     updateLabel();
-    const preview = actions.createEl("button", { text: "整理草稿", attr: { type: "button" } });
     preview.addEventListener("click", () => this.previewStudyDraft());
+    setIcon(preview.createSpan(), "notebook-pen");
     for (const [outcome, label] of [["understood", "我理解了"], ["pending", "暂未理解"]] as const) {
       const button = actions.createEl("button", { text: label, attr: { type: "button", title: "标记当前消息并预览待发送内容，不写入笔记" } });
+      setIcon(button.createSpan(), outcome === "understood" ? "check" : "bookmark");
       button.addEventListener("click", () => {
         if (!this.markStudyOutcome(outcome)) {
           new Notice("请等待回答完成，或选择有效的对话消息。");
@@ -8942,6 +8974,10 @@ class AiQuestionView extends ItemView {
       this.attachSelectionToPendingQuestion(message.selectedText, message);
     });
     message.contextSelectionButton = linkContextButton;
+    for (const button of [addAllButton, addSelectionButton, addQuestionButton, linkContextButton]) {
+      button.title = button.textContent || "";
+      button.setAttribute("aria-label", button.title);
+    }
 
     message.actionStatusEl = actions.createSpan({
       cls: "ai-agent-message-action-status",
@@ -9411,6 +9447,7 @@ class AiQuestionView extends ItemView {
   }
 
   updateComposerState() {
+    this.refreshStudyLabel?.();
     if (!this.sendButton || !this.questionEl) {
       return;
     }

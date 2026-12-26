@@ -2,6 +2,9 @@
 
 English · [简体中文](README.md)
 
+**Contents**
+[Install](#guide-install) · [Models and keys](#guide-model) · [Web search](#guide-web) · [Provider recipes](#guide-providers) · [Study and save](#guide-study) · [Note retrieval](#guide-notes) · [Troubleshooting](#guide-faq) · [Privacy](#guide-privacy)
+
 Select a passage in Obsidian, ask follow-up questions and turn the discussion into linked notes you can revisit.
 
 **Obsidian desktop 1.11.4+** · [Releases](https://github.com/05ZYT30/study-companion/releases) · [Build and contribute](CONTRIBUTING.en.md) · [Apache 2.0](LICENSE)
@@ -12,6 +15,8 @@ Select a passage in Obsidian, ask follow-up questions and turn the discussion in
 | You remember related material | Select a folder and let the model decide when to consult other Markdown notes |
 | You understand | Review the explanation, links and proposed edits before saving |
 | You need more time | Save a pending question and return for a self-test |
+
+<a id="guide-install"></a>
 
 ## Install
 
@@ -26,6 +31,8 @@ Select a passage in Obsidian, ask follow-up questions and turn the discussion in
 ```
 
 3. Restart Obsidian, allow community plugins under Settings → Community plugins and enable Study Companion. To update, disable it first, replace the three files above and keep your configuration.
+
+<a id="guide-model"></a>
 
 ## Connect DeepSeek
 
@@ -42,6 +49,39 @@ Go to Settings → Study Companion → Model. Choose Add configuration and make 
 | API key | Select or create a key in Obsidian SecretStorage |
 
 Click Test connection. The plugin appends `/chat/completions` to the base URL. You can keep web search off. Folder retrieval operates independently. Check [DeepSeek's API guide](https://api-docs.deepseek.com/) for current identifiers.
+
+<a id="guide-web"></a>
+
+## Configure web search
+
+Start with DeepSeek for answers and Tavily for search results. Test the model first, then configure search separately.
+
+1. Create a search key at [Tavily](https://app.tavily.com/). In Study Companion settings, add a search configuration under Search configurations. Select REST search API and Tavily.
+2. Keep the preset endpoint https://api.tavily.com/search and select a separate Tavily key in Obsidian SecretStorage. Never send the model key to an independent search service.
+3. Under Independent search policy, choose Use one configuration and select your new configuration. Set the model's web route to independent search. Enable web search and check the composer toggle.
+4. Choose Model decides (function calling). For models without tool support, select Search every question first. This can increase usage and send ordinary questions to the search provider.
+5. Ask “Search the web for the latest official Obsidian desktop changelog. Give the version, date and source link.” Check the search activity and open the cited page. A successful model connection alone does not verify search.
+
+<a id="guide-providers"></a>
+
+### Provider recipes
+
+These recipes reflect the plugin adapters. Choose a model ID available to your account and check plan and tool support.
+
+| Model configuration | Route | Setup |
+| --- | --- | --- |
+| DeepSeek direct | Independent | Custom Chat Completions plus a separate Tavily, Brave, Exa or Serper key |
+| OpenAI | Independent or hosted when supported | Choose the OpenAI preset. For hosted search use Responses API and a model supporting web_search. Otherwise configure an independent service |
+| Kimi Coding | Independent | Match the Kimi Coding preset and plan search adapter with the corresponding Coding credentials |
+| GLM Coding Plan | Independent | Choose the GLM Coding Plan preset and matching adapter with a plan key for WebSearch Prime |
+| Volcengine Ark | Hosted | Choose the Ark preset, Responses API, web_search and a compatible model or endpoint |
+| Other OpenAI-compatible services | Independent | Enter the compatible base URL and model ID, then select a search configuration |
+
+**Self-hosting and backups** — Enable JSON for SearXNG and enter its /search URL. For remote MCP, use Streamable HTTP and match the tool name and query argument. Fail over in priority order retries timeouts, rate limits, quota issues and server errors. Fix authentication failures directly. Backup providers may receive the query.
+
+**Notes only** — Disable web search and select a folder as shown below. For web only, select the current-document-only option to exclude other notes. Even with both off, the model receives the question and relevant context.
+
+<a id="guide-study"></a>
 
 ## Demo 1 · Turn one sentence into two notes
 
@@ -97,6 +137,8 @@ Run 继续学习待理解的问题 from the command palette. Select a question a
 
 Try answering “What is the population variance of equally likely values 1 and 3?” Write your answer before self-assessing. The mean is 2 and the variance is 1. Reviews can be appended to the question page. Self-assessment remains distinct from independent verification.
 
+<a id="guide-notes"></a>
+
 ## Demo 2 · Context-aware retrieval
 
 1. Enable Allow folder-scoped retrieval. Enter `10 Basics` under Allowed knowledge folders. Use one vault-relative path per line. Leaving the list blank defaults to the source note's folder.
@@ -113,6 +155,8 @@ The model can call the retrieval tool when needed. For follow-ups, the plugin al
 
 **Privacy** — Once you authorize a folder, relevant passages may be sent to the provider even without an explicit search request. Select the current-document-only option or disable folder retrieval before asking if other notes should stay out of scope.
 
+<a id="guide-faq"></a>
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -122,6 +166,8 @@ The model can call the retrieval tool when needed. For follow-ups, the plugin al
 | Chat works but editing is unavailable | Select uniquely identifiable plain text. Complex Markdown and formulas may be discussion-only |
 | No save destinations | Root rules file, exact heading, backticks and existing folder names |
 | Version conflict or write lock | Check for concurrent changes and regenerate the preview. Avoid forcing locks open |
+
+<a id="guide-privacy"></a>
 
 ## Data and license
 

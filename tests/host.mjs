@@ -1,0 +1,479 @@
+import { tmpdir } from 'node:os';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { setTimeout, clearTimeout } from 'node:timers';
+import { setTimeout as delay } from 'node:timers/promises';
+import http from 'node:http';
+const report = (...data) => process.stdout.write(JSON.stringify(data) + '\n');
+const server = http.createServer(async (req, res) => {
+	let raw = '';
+	for await (const chunk of req) raw += chunk;
+	const body = JSON.parse(raw);
+	const prompt = body.messages?.[0]?.content || '';
+	const content = prompt.includes('学习笔记编辑')
+		? JSON.stringify({
+				gaps: [
+					{
+						question: '方差的定义是什么',
+						concept: 'Variance',
+						evidence: [
+							JSON.parse(body.messages.at(-1).content).turns[0]
+								.id,
+						],
+						reason: '不理解定义',
+						solution: '计算偏差平方的均值',
+						remaining: '再试一题',
+						prerequisites: '均值',
+						definition: '偏差平方的期望',
+						principle: '平方保证非负',
+						example: '0 和 2 的总体方差为 1',
+						quiz: '求 1 和 3 的总体方差',
+						clarification: '偏差平方的期望',
+					},
+				],
+			})
+		: '方差是偏差平方的期望。';
+	res.writeHead(200, { 'Content-Type': 'application/json' });
+	res.end(
+		JSON.stringify({
+			choices: [
+				{
+					message: { role: 'assistant', content },
+					finish_reason: 'stop',
+				},
+			],
+		}),
+	);
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const root = fs.mkdtempSync(path.join(tmpdir(), 'study-companion-host-'));
+const vault = path.join(root, 'synthetic'),
+	profile = path.join(root, 'profile'),
+	conf = path.join(vault, '.obsidian'),
+	plugin = path.join(conf, 'plugins', 'study-companion');
+fs.mkdirSync(plugin, { recursive: true });
+fs.mkdirSync(profile);
+fs.mkdirSync(path.join(vault, '10 基础'));
+const json = (dir, name, o) =>
+	fs.writeFileSync(path.join(dir, name), JSON.stringify(o));
+json(profile, 'obsidian.json', {
+	vaults: { ab12345678901234: { path: vault, ts: Date.now(), open: true } },
+	cli: false,
+});
+json(conf, 'community-plugins.json', ['study-companion']);
+json(conf, 'app.json', { livePreview: true, defaultViewMode: 'preview' });
+for (const f of ['main.js', 'styles.css', 'manifest.json'])
+	fs.copyFileSync(f, path.join(plugin, f));
+json(plugin, 'data.json', {
+	aiConversationOpenMode: 'sidebar',
+	aiProvider: 'custom',
+	aiModel: 'fixture',
+	aiBaseUrl: 'http://127.0.0.1:' + server.address().port + '/v1',
+	aiWebSearchEnabled: false,
+});
+fs.writeFileSync(
+	path.join(vault, 'Reading.md'),
+	'# 示例\n\n这里需要理解方差。\n',
+);
+fs.writeFileSync(
+	path.join(vault, '我的笔记要求.md'),
+	'## 10. 文件夹放置\n\n- `10 基础`：数学',
+);
+report(root);
+const child = spawn(
+	process.env.OBSIDIAN_EXE || 'Obsidian.exe',
+	[
+		'--user-data-dir=' + profile,
+		'--remote-debugging-pipe',
+		'--disable-background-networking',
+		'--disable-gpu',
+	],
+	{
+		windowsHide: true,
+		env: { ...process.env, APPDATA: root, LOCALAPPDATA: root },
+		stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
+	},
+);
+let id = 0,
+	buf = '',
+	pending = new Map();
+child.stderr.on('data', () => {});
+child.stdio[4].setEncoding('utf8').on('data', (d) => {
+	buf += d;
+	let i;
+	while ((i = buf.indexOf('\0')) !== -1) {
+		const m = JSON.parse(buf.slice(0, i));
+		buf = buf.slice(i + 1);
+		if (m.id && pending.has(m.id)) {
+			pending.get(m.id)(m);
+			pending.delete(m.id);
+		}
+	}
+});
+const send = (method, params = {}, sessionId) =>
+	new Promise((resolve, reject) => {
+		const n = ++id;
+		const timer = setTimeout(
+			() => reject(Error('timeout ' + method)),
+			6500,
+		);
+		pending.set(n, (m) => {
+			clearTimeout(timer);
+			if (m.error) reject(Error(m.error.message));
+			else resolve(m.result);
+		});
+		child.stdio[3].write(
+			JSON.stringify({ id: n, method, params, sessionId }) + '\0',
+		);
+	});
+try {
+	await delay(4000);
+	const { targetInfos } = await send('Target.getTargets');
+	const target = targetInfos.find(
+		(t) => t.type === 'page' && t.url.startsWith('app://obsidian.md/'),
+	);
+	if (!target)
+		throw Error('No Obsidian window ' + targetInfos.map((t) => t.type));
+	const { sessionId } = await send('Target.attachToTarget', {
+		targetId: target.targetId,
+		flatten: true,
+	});
+	const evaluate = async (expression) => {
+		const { result, exceptionDetails } = await send(
+			'Runtime.evaluate',
+			{ expression, returnByValue: true, awaitPromise: true },
+			sessionId,
+		);
+		if (exceptionDetails)
+			throw Error(
+				exceptionDetails.exception?.description ||
+					exceptionDetails.text,
+			);
+		return result.value;
+	};
+	const isolated =
+		(await evaluate('window.app?.vault?.adapter?.getBasePath()')) === vault;
+	report('isolated', isolated);
+	if (!isolated) throw Error('isolated vault unavailable');
+	report(
+		await evaluate(
+			"({plugin:!!app.plugins.plugins['study-companion'],ready:app.workspace.layoutReady})",
+		),
+	);
+	report(
+		await evaluate(
+			`(async()=>{const id="study-companion";const found=!!app.plugins.manifests[id];await app.plugins.setEnable(true);let errors=[];const log=console.error;console.error=(...args)=>{errors.push(args.map(String).join(" ").slice(0,350));log(...args)};try{if(!app.plugins.plugins[id])await app.plugins.enablePlugin(id);return {found,loaded:!!app.plugins.plugins[id],errors};}finally{console.error=log}})()`,
+		),
+	);
+	report(
+		await evaluate(
+			`(async()=>{let leaf=app.workspace.getLeaf(false);await leaf.openFile(app.vault.getFileByPath("Reading.md"));await leaf.setViewState({type:"markdown",state:{file:"Reading.md",mode:"preview"}});const settings=app.plugins.plugins["study-companion"].settings;return [leaf.view.getMode(),settings.aiBaseUrl, settings.aiConversationOpenMode]})()`,
+		),
+	);
+	await delay(650);
+	report(
+		await evaluate(
+			`(()=>{const p=[...document.querySelectorAll(".markdown-preview-view p")].find(x=>x.textContent.includes("这里需要"));if(!p)return "no p";const r=document.createRange(),text=p.firstChild;r.setStart(text,6);r.setEnd(text,8);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true,clientX:300,clientY:300}));const btn=document.querySelector(".study-reading-action");btn?.click();return [sel.toString(),!!btn]})()`,
+		),
+	);
+	await delay(600);
+	report(
+		await evaluate(
+			`(()=>{const v=window.app.workspace.getLeavesOfType("study-companion-chat")[0]?.view; return [v?.context?.excerpt,v?.context?.studyAnchor?.start,document.querySelector(".study-outcomes")?.innerText]})()`,
+		),
+	);
+	const ui = async (fn) => evaluate('(' + fn.toString() + ')()');
+	report(
+		await ui(async () => {
+			const v = window.app.workspace.getLeavesOfType(
+				'study-companion-chat',
+			)[0].view;
+			v.questionEl.value = '什么是方差？';
+			await v.submitQuestion();
+			return [
+				v.messages.map((m) => m.content),
+				document.querySelector('.notice')?.textContent,
+			];
+		}),
+	);
+	await ui(() =>
+		[...document.querySelectorAll('.study-outcomes button')]
+			.find((b) => b.textContent === '暂未理解')
+			.click(),
+	);
+	await delay(300);
+	report(
+		await ui(() => {
+			const btn = [...document.querySelectorAll('.modal button')].find(
+				(b) => b.textContent === '发送并生成两类草稿',
+			);
+			btn?.click();
+			return !!btn;
+		}),
+	);
+	await delay(650);
+	report(
+		await ui(() =>
+			[...document.querySelectorAll('.modal select')].map((e) =>
+				[...e.options].map((o) => o.textContent),
+			),
+		),
+	);
+	await ui(() => {
+		const selects = [...document.querySelectorAll('.modal select')];
+		for (const [i, s] of selects.entries()) {
+			s.selectedIndex = [2, 1, 1, 0, 2][i];
+			s.dispatchEvent(new Event('change', { bubbles: true }));
+		}
+	});
+	const click = async (text) =>
+		evaluate(
+			'Array.from(document.querySelectorAll(".modal button")).find(b=>b.textContent===' +
+				JSON.stringify(text) +
+				').click()',
+		);
+	await click('预览文件变更');
+	await delay(350);
+	await click('确认保存…');
+	await click('仅保存');
+	await delay(1100);
+	report(
+		await ui(() => [
+			document
+				.querySelector('.study-preview')
+				?.closest('.modal')
+				?.innerText.slice(-230),
+			window.app.vault.getMarkdownFiles().map((f) => f.path),
+		]),
+	);
+	const actual = fs.readFileSync(path.join(vault, 'Reading.md'), 'utf8');
+	report(actual);
+	const question = fs.readFileSync(
+		path.join(vault, '10 基础/方差的定义是什么.md'),
+		'utf8',
+	);
+	assert.match(question, /status: pending/);
+	assert.ok(question.includes('[[10 基础/Variance|Variance]]'));
+	assert.ok(
+		fs
+			.readFileSync(path.join(vault, '10 基础/Variance.md'), 'utf8')
+			.includes('迁移自测'),
+	);
+	assert.equal(fs.existsSync(path.join(vault, '.codex-write.lock')), false);
+	const backups = fs.readdirSync(path.join(vault, '.note-backups'));
+	assert.equal(backups.length, 1);
+	assert.equal(
+		fs.readFileSync(
+			path.join(vault, '.note-backups', backups[0], 'before/Reading.md'),
+			'utf8',
+		),
+		'# 示例\n\n这里需要理解方差。\n',
+	);
+	assert.equal(
+		await evaluate(
+			'!!app.metadataCache.getFirstLinkpathDest("10 基础/Variance","Reading.md")',
+		),
+		true,
+	);
+	if (!actual.includes('[[10 基础/Variance|方差]]（偏差平方的期望）'))
+		throw Error('write not verified');
+	// Simulate a plugin restart, then finish the same problem in a new turn.
+	await evaluate(`(async()=>{const plugin = app.plugins.plugins["study-companion"];
+      for (const el of document.querySelectorAll(".modal .modal-close-button")) el.click();
+      await app.plugins.disablePlugin(plugin.manifest.id);
+      await app.plugins.enablePlugin("study-companion");
+      app.plugins.plugins["study-companion"].openStudyReview();
+    })()`);
+	await delay(500);
+	await click('继续学习');
+	await delay(500);
+	const resumed = await ui(async () => {
+		const v = window.app.workspace.getLeavesOfType(
+			'study-companion-chat',
+		)[0].view;
+		const prompt = v.questionEl.value;
+		const history = v.messages.length;
+		await v.submitQuestion();
+		return [prompt, history, v.messages.length];
+	});
+	report('resumed', resumed);
+	assert.match(resumed[0], /再试一题/);
+	assert.ok(resumed[2] > resumed[1]);
+	await ui(() =>
+		[...document.querySelectorAll('.study-outcomes button')]
+			.find((b) => b.textContent === '我理解了')
+			.click(),
+	);
+	await delay(250);
+	await click('发送并生成两类草稿');
+	await delay(700);
+	const defaults = await ui(() =>
+		[...document.querySelectorAll('.modal select')].map(
+			(s) => s.selectedOptions[0]?.textContent,
+		),
+	);
+	report('review defaults', defaults);
+	assert.match(defaults[1], /更新记录/);
+	assert.match(defaults[2], /复用/);
+	await ui(() => {
+		const answer = document.querySelector(
+			'.modal textarea[aria-label="自测作答"]',
+		);
+		answer.value = '均值为 2，方差为 1。';
+		const result = document.querySelector(
+			'.modal select[aria-label="自测结果"]',
+		);
+		result.selectedIndex = 1;
+		result.dispatchEvent(new Event('change', { bubbles: true }));
+	});
+	await click('预览文件变更');
+	await delay(400);
+	await click('确认保存…');
+	await click('仅保存');
+	await delay(1000);
+	const revised = fs.readFileSync(
+		path.join(vault, '10 基础/方差的定义是什么.md'),
+		'utf8',
+	);
+	assert.match(revised, /status: understood/);
+	assert.match(revised, /self_test: 通过/);
+	assert.match(revised, /均值为 2，方差为 1/);
+	assert.equal(revised.split('## 复习记录').length, 2);
+	assert.equal(fs.readdirSync(path.join(vault, '10 基础')).length, 2);
+	assert.equal(
+		fs.readFileSync(path.join(vault, 'Reading.md'), 'utf8'),
+		actual,
+	);
+	report('review verified');
+	await evaluate(`(async()=> {
+      for (const el of document.querySelectorAll(".modal .modal-close-button")) el.click();
+      const file=await app.vault.create("Selections.md","# 示例\\n\\n中文选区。\\n\\n方差和方差。\\n\\n**加粗** 与 $x$。\\n\\n[[Reading|已有链接]]。");
+      const leaf=app.workspace.getLeaf("tab");
+      await leaf.openFile(file);
+      await leaf.setViewState({type:"markdown",state:{file:file.path,mode:"source"}});
+    })()`);
+	await delay(450);
+	const editorSelections = await ui(() => {
+		const a = window.app;
+		const view = a.workspace
+			.getLeavesOfType('markdown')
+			.find((leaf) => leaf.view.file?.path === 'Selections.md').view;
+		const ed = view.editor;
+		return [
+			[2, 0, 2, 4],
+			[4, 3, 4, 5],
+			[6, 0, 6, 6],
+			[6, 9, 6, 12],
+			[8, 0, 8, 16],
+			[2, 0, 4, 2],
+		].map(([l, c, r, d]) => {
+			ed.setSelection({ line: l, ch: c }, { line: r, ch: d });
+			const result = a.plugins.plugins[
+				'study-companion'
+			].getSelectionContext(ed, view);
+			return result?.studyAnchor?.quote;
+		});
+	});
+	report('editor selections', editorSelections);
+	assert.deepEqual(editorSelections, [
+		'中文选区',
+		'方差',
+		'**加粗**',
+		'$x$',
+		'[[Reading|已有链接]]',
+		'中文选区。\n\n方差',
+	]);
+	await ui(async () => {
+		const leaf = window.app.workspace
+			.getLeavesOfType('markdown')
+			.find((leaf) => leaf.view.file?.path === 'Selections.md');
+		await leaf.setViewState({
+			type: 'markdown',
+			state: { file: 'Selections.md', mode: 'preview' },
+		});
+	});
+	await delay(500);
+	const rendered = await ui(() => {
+		const a = window.app;
+		const view = a.workspace
+			.getLeavesOfType('markdown')
+			.find((leaf) => leaf.view.file?.path === 'Selections.md').view;
+		const paragraphs = [
+			...view.containerEl.querySelectorAll('.markdown-preview-view p'),
+		];
+		return paragraphs.map((p) => p.textContent);
+	});
+	assert.ok(rendered.some((p) => p.includes('方差和方差')));
+		const selected = await ui(async () => {
+		const a = window.app;
+		const view = a.workspace
+			.getLeavesOfType('markdown')
+			.find((leaf) => leaf.view.file?.path === 'Selections.md').view;
+		const p = [
+			...view.containerEl.querySelectorAll('.markdown-preview-view p'),
+		];
+		const find = (s) => p.find((x) => x.textContent.includes(s));
+		const first = find('中文选区'),
+			repeat = find('方差和方差'),
+			strong = find('加粗').querySelector('strong'),
+			link = find('已有链接').querySelector('a');
+		const values = [];
+        const mathBlock = find("加粗");
+        const renderedMath = mathBlock.querySelector(".math, mjx-container");
+        if (!renderedMath) throw new Error("Expected inline math");
+		for (const [start, end, from, to] of [
+			[repeat, repeat, 3, 5],
+			[strong, strong, 0, 2],
+			[link, link, 0, 4],
+			[first, repeat, 0, 2],
+            [strong, mathBlock, 0, 0],
+		]) {
+			const range = document.createRange();
+			range.setStart(start.firstChild, from);
+			if (end === mathBlock) range.setEndAfter(renderedMath);
+            else range.setEnd(end.firstChild, to);
+			const selection = getSelection();
+			selection.removeAllRanges();
+			selection.addRange(range);
+			start.dispatchEvent(
+				new MouseEvent('mouseup', {
+					bubbles: true,
+					button: 0,
+					clientX: 300,
+					clientY: 200,
+				}),
+			);
+			document.querySelector('.study-reading-action')?.click();
+			await new Promise((resolve) => window.setTimeout(resolve, 150));
+			const chat = a.workspace.getLeavesOfType('study-companion-chat')[0]
+				.view;
+			values.push([
+				chat.context.excerpt,
+				chat.context.studyAnchor?.quote ?? null,
+			]);
+			a.workspace.setActiveLeaf(view.leaf, { focus: true });
+		}
+		return values;
+	});
+	report('reading selection matrix', selected);
+	assert.deepEqual(selected.slice(0, 3), [
+		['方差', '方差'],
+		['加粗', null],
+		['已有链接', null],
+	]);
+	assert.ok(
+		selected[3][0].includes('中文选区') &&
+			selected[3][0].includes('方差') &&
+			!selected[3][1],
+	);
+	assert.ok(selected[4][0].includes('加粗 与 $x$') && !selected[4][1]);
+    await evaluate(`app.plugins.disablePlugin("study-companion")`);
+    assert.equal(fs.readFileSync(path.join(vault,'10 基础/方差的定义是什么.md'),'utf8'),revised);
+    assert.equal(fs.readFileSync(path.join(vault,'Reading.md'),'utf8'),actual);
+    report('editor and reading verified');
+} finally {
+	server.close();
+	if (child.exitCode === null) child.kill();
+}

@@ -1,0 +1,5 @@
+# Source provenance
+
+This repository is a modified source snapshot of [AI Reading Companion](https://github.com/antsally9-dev/ai-reading-companion/tree/11f96de27736ff3458015a65e589abd9260bb665) by antsally9-dev, version 1.2.1, commit 11f96de27736ff3458015a65e589abd9260bb665, under the [Apache License 2.0](LICENSE). The original license is retained. The snapshot contains no upstream Git history.
+
+Study Companion modifies the plugin identity, settings, user interface, tool routing, build and test infrastructure. It adds selection anchors, learning outcomes, reviewed Markdown changes, backups, optional local Git commits and follow-up review. The desktop build pools static text and translations as Brotli-compressed JSON.

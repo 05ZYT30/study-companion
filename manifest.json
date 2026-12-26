@@ -1,0 +1,9 @@
+{
+  "id": "study-companion",
+  "name": "Study Companion",
+  "version": "0.1.0",
+  "minAppVersion": "1.11.4",
+  "description": "Discuss selected passages and collect learning notes in Obsidian.",
+  "author": "Study Companion contributors",
+  "isDesktopOnly": true
+}

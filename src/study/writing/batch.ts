@@ -1,0 +1,50 @@
+import { verifyVersions, type Change, type ReadNote } from "./changes";
+
+// The adapter must atomically compare current contents with expected, never
+// overwrite a different version, and release only the lock it acquired.
+export interface BatchStore {
+  acquire(): Promise<() => Promise<void>>;
+  read: ReadNote;
+  backup(changes: readonly Change[]): Promise<void>;
+  checkpoint(stage: string, paths: string[]): Promise<void>;
+  replace(path: string, expected: string | null, next: string | null): Promise<void>;
+}
+
+export async function applyBatch(plan: readonly Change[], store: BatchStore, afterCommit?: () => Promise<void>) {
+  const changes = plan.map(item => ({ ...item }));
+  const writes = changes.filter(item => item.before !== item.after);
+  if (!writes.length) return;
+  const release = await store.acquire();
+  const done: Change[] = [];
+  try {
+    await verifyVersions(changes, path => store.read(path));
+    await store.backup(writes);
+    await store.checkpoint("prepared", writes.map(item => item.path));
+    try {
+      for (const item of writes) {
+        await store.replace(item.path, item.before, item.after);
+        done.push(item);
+        await store.checkpoint("written", done.map(entry => entry.path));
+      }
+      for (const item of changes) {
+        if (await store.read(item.path) !== item.after) throw new Error("写后校验失败：" + item.path);
+      }
+      await store.checkpoint("complete", done.map(entry => entry.path));
+    } catch (cause) {
+      const conflicts: string[] = [];
+      for (const item of done.reverse()) {
+        try {
+          await store.replace(item.path, item.after, item.before);
+        } catch {
+          conflicts.push(item.path);
+        }
+      }
+      await store.checkpoint(conflicts.length ? "conflict" : "rolled-back", conflicts);
+      if (conflicts.length) throw new Error("未回滚已变化的文件：" + conflicts.join("、"));
+      throw cause;
+    }
+    await afterCommit?.();
+  } finally {
+    await release();
+  }
+}

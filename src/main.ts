@@ -878,6 +878,11 @@ export default class AiReadingCompanionPlugin extends Plugin {
       },
     });
 
+    if (!this.isMobileApp()) {
+      const open = () => { void this.openStudyChat(); };
+      this.addRibbonIcon("messages-square", "打开学习对话", open)?.addClass("study-ribbon");
+      this.addCommand({ id: "open-study-chat", name: "打开学习对话", callback: open });
+    }
     if (this.isMobileApp()) {
       this.addRibbonIcon(
         "message-circle-question",
@@ -3128,6 +3133,24 @@ export default class AiReadingCompanionPlugin extends Plugin {
     }
   }
 
+  async openStudyChat() {
+    if (this.openingChat) return;
+    this.openingChat = true;
+    try {
+      const workspace = this.app.workspace;
+      const file = workspace.getActiveFile();
+      const leaf = workspace.getLeavesOfType(AI_CHAT_VIEW_TYPE)[0] ?? await this.getAiConversationLeaf();
+      await leaf.loadIfDeferred();
+      const view = leaf.view as AiQuestionView;
+      if (!view.activeSession) await view.startSession({
+        sourceFile: file?.path || "", sourceHeading: "自由提问", excerpt: "", lineRange: "—", images: [],
+      });
+      await workspace.revealLeaf(leaf);
+      view.questionEl?.focus();
+    } catch (error) { new Notice(String(error)); }
+    finally { this.openingChat = false; }
+  }
+
   async getAiConversationLeaf() {
     if (this.isMobileApp()) {
       const existingLeaf = this.app.workspace.getLeavesOfType(AI_CHAT_VIEW_TYPE)[0];
@@ -3154,7 +3177,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
     const existingPopout = this.app.workspace
       .getLeavesOfType(AI_CHAT_VIEW_TYPE)
       .find(
-        (leaf) => leaf.getContainer() !== this.app.workspace.rootSplit,
+        (leaf) => leaf.view.containerEl.ownerDocument !== this.app.workspace.containerEl.ownerDocument,
       );
     if (existingPopout) {
       return existingPopout;
@@ -5905,6 +5928,19 @@ class AiQuestionView extends ItemView {
 
   renderHeader(contentEl) {
     const header = contentEl.createDiv({ cls: "ai-agent-chat-header" });
+    if (!this.plugin.isMobileApp()) {
+      const pop = header.createEl("button", { cls: "clickable-icon study-pop", attr: { "aria-label": "在独立窗口打开" } });
+      setIcon(pop, "external-link");
+      pop.onclick = () => {
+        const workspace = this.app.workspace;
+        if (this.containerEl.ownerDocument !== workspace.containerEl.ownerDocument) {
+          this.containerEl.win.focus();
+          return;
+        }
+        try { workspace.moveLeafToPopout(this.leaf, { size: { width: 1080, height: 820 } }); }
+        catch { new Notice("无法打开独立窗口，已保留当前对话。"); }
+      };
+    }
     const titleGroup = header.createDiv({ cls: "ai-agent-chat-title-group" });
     const icon = titleGroup.createSpan({ cls: "ai-agent-chat-title-icon" });
     setIcon(icon, "messages-square");

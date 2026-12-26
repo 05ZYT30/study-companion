@@ -183,6 +183,14 @@ try {
 	const migrated = JSON.parse(fs.readFileSync(path.join(plugin, 'data.json'), 'utf8'));
 	assert.ok(!Object.keys(migrated).some(key => key.startsWith('langfuse')));
 	assert.equal(migrated.aiModel, 'fixture');
+	await evaluate('document.querySelector(".study-ribbon").click()');
+	await delay(450);
+	await evaluate('document.querySelector(".study-ribbon").click()');
+	await delay(250);
+	assert.deepEqual(await evaluate('app.workspace.getLeavesOfType("study-companion-chat").map(l=>l.view.context.excerpt)'), ['']);
+	report('ribbon verified');
+	await evaluate('app.workspace.setActiveLeaf(app.workspace.getLeavesOfType(\'markdown\')[0],{focus:true})');
+	await delay(250);
 	report(
 		await evaluate(
 			`(()=>{const p=[...document.querySelectorAll(".markdown-preview-view p")].find(x=>x.textContent.includes("这里需要"));if(!p)return "no p";const r=document.createRange(),text=p.firstChild;r.setStart(text,6);r.setEnd(text,8);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true,clientX:300,clientY:300}));const btn=document.querySelector(".study-reading-action");btn?.click();return [sel.toString(),!!btn]})()`,
@@ -489,6 +497,23 @@ try {
 			!selected[3][1],
 	);
 	assert.ok(selected[4][0].includes('加粗 与 $x$') && !selected[4][1]);
+    const moved = await ui(async () => {
+      const w = window.app.workspace;
+      const leaf = w.getLeavesOfType('study-companion-chat')[0];
+      const button = leaf.view.containerEl.querySelector('.study-pop');
+      const before = leaf.view.context.excerpt;
+      const prev = w.moveLeafToPopout;
+      w.moveLeafToPopout = () => {throw Error('unavailable')};
+      try { button.click(); } finally { w.moveLeafToPopout = prev; }
+      const stayed = leaf.view.containerEl.ownerDocument === document;
+      const count = leaf.view.sessions.length;
+      button.click();
+      await new Promise(r=>window.setTimeout(r,1000));
+      document.querySelector('.study-ribbon').click();
+      return [stayed,leaf.view.containerEl.ownerDocument !== document, before === leaf.view.context.excerpt, count === leaf.view.sessions.length, w.getLeavesOfType('study-companion-chat').length];
+    });
+    report('popout',moved);
+    assert.deepEqual(moved,[true,true,true,true,1]);
     await evaluate(`app.plugins.disablePlugin("study-companion")`);
     assert.equal(fs.readFileSync(path.join(vault,'10 基础/方差的定义是什么.md'),'utf8'),revised);
     assert.equal(fs.readFileSync(path.join(vault,'Reading.md'),'utf8'),actual);

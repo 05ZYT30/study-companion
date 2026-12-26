@@ -2579,6 +2579,7 @@ assert.equal(
   true,
 );
 
+let scopeReads = 0;
 const localKnowledgeRequests = [];
 const localKnowledgeFile = {
   path: "Knowledge/AI/memory-update.md",
@@ -2589,7 +2590,7 @@ const localKnowledgeFile = {
 plugin.app = {
   secretStorage: { getSecret: () => "" },
   vault: {
-    getMarkdownFiles: () => [localKnowledgeFile],
+    getMarkdownFiles: () => { scopeReads++; return [localKnowledgeFile]; },
     getAbstractFileByPath: (path) => path === localKnowledgeFile.path ? localKnowledgeFile : null,
     cachedRead: async () =>
       "# Memory update\n\nOnly a confirmed learning event should update durable memory.",
@@ -2633,8 +2634,8 @@ assert.equal(
 );
 const localKnowledgeBody = JSON.parse(localKnowledgeRequests[0].body);
 assert.equal(
-  Array.isArray(localKnowledgeBody.tools),
-  false,
+  localKnowledgeBody.tools.some(t => t.function.name === "RetrieveKnowledgeEvidence"),
+  true,
 );
 assert.equal(
   localKnowledgeBody.messages.some((message) =>
@@ -2645,6 +2646,35 @@ assert.equal(
   false,
 );
 
+assert.equal(scopeReads, 0);
+for (const scope of ["", "Knowledge/Private", "Knowledge/AI"]) {
+  await plugin.askAi(
+    { excerpt: "Memory update", sourceFile: "Knowledge/AI/current.md" },
+    "还有其他依据吗？", [], false, false, { knowledgeScopePath: scope },
+  );
+  const tools = JSON.parse(localKnowledgeRequests.at(-1).body).tools || [];
+  assert.equal(tools.some(t => t.function.name === "RetrieveKnowledgeEvidence"), scope === "Knowledge/AI");
+}
+requestHandler = async options => {
+  const body = JSON.parse(options.body);
+  localKnowledgeRequests.push(options);
+  const content = body.messages[0].content.includes("resolve follow-up questions")
+    ? JSON.stringify({ resolvedQuery: "memory update", local: "incremental" })
+    : "Contextual answer";
+  return { status: 200, json: { choices: [{ message: { content } }] } };
+};
+await plugin.askAi(
+  { excerpt: "Memory", sourceFile: "Knowledge/AI/current.md" },
+  [{ role: "user", content: "When does memory update?" },
+   { role: "assistant", content: "I can look for more evidence." },
+   { role: "user", content: "再帮我找找" }],
+  [], false, false, { knowledgeScopePath: "Knowledge/AI" },
+);
+const contextualBody = JSON.parse(localKnowledgeRequests.at(-1).body);
+assert.ok(scopeReads > 0);
+assert.ok(JSON.stringify(contextualBody.messages).includes("Only a confirmed learning event"));
+assert.ok(contextualBody.tools.some(t => t.function.name === "SearchConversationHistory"));
+assert.ok(contextualBody.tools.some(t => t.function.name === "RetrieveKnowledgeEvidence"));
 let chatRound = 0;
 const kimiRequests = [];
 requestHandler = async (options) => {

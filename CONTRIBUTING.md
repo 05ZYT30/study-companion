@@ -1,5 +1,7 @@
 # 参与开发
 
+简体中文 · [English](CONTRIBUTING.en.md)
+
 主分支为 `main`。从最新主分支创建功能分支，提交聚焦单一问题的 PR。请提供复现步骤、预期结果、验证命令和已知限制。仅使用合成笔记，避免提交真实库、聊天记录、密钥或个人路径。
 
 ## 本地构建
@@ -16,7 +18,7 @@ npm run package:plugin
 ## 代码与验证
 
 - `src/main.ts` 接入 Obsidian。选区、学习记录、目录选择和保存逻辑位于 `src/study/`。
-- `src/question-routing.ts` 判断检索意图，`src/knowledge-scope.ts` 限制可读范围。
+- `src/question-routing.ts` 识别显式请求，`src/query-understanding.ts` 解析上下文，`src/knowledge-scope.ts` 限制可读范围。
 - 修改后运行 `npm run verify`。涉及交互时设置环境变量 `OBSIDIAN_EXE` 指向桌面程序，构建后运行 `npm run test:host`。该测试使用隔离配置、临时库和本地模拟接口，不能验证外部模型的回答质量。
 
 ## 维护者发布流程

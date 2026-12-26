@@ -250,8 +250,8 @@ const ZH_CN_UI: Record<string, string> = {
   "Always evaluate — let the planner decide": "始终评估——交由规划器判断",
   "Local knowledge": "本地知识",
   "Allow folder-scoped retrieval": "允许按文件夹检索",
-  "When enabled, each conversation searches one authorized folder. If no folders are configured, the source note's own folder is used. No whole-vault vector index is created.":
-    "启用后，每个对话只检索一个已授权文件夹。未配置文件夹时，默认使用来源笔记所在目录；不会创建全库向量索引。",
+  "When enabled, AI may search one authorized folder based on the conversation. If no folders are configured, the source note's own folder is used. No whole-vault vector index is created.":
+    "启用后，AI 可根据上下文自主检索一个已授权文件夹。未配置文件夹时，默认使用来源笔记所在目录；不会创建全库向量索引。",
   "Allowed knowledge folders": "允许检索的知识文件夹",
   "Enter one vault-relative folder per line. Leave empty to use the source note's own folder. With configured folders, the conversation defaults to the deepest one containing the source note; you can switch or disable retrieval in the composer.":
     "每行填写一个相对于仓库根目录的文件夹。留空时使用来源笔记所在目录；配置后，默认选择包含来源笔记的最深层目录，也可以在输入区切换或关闭检索。",
@@ -3749,8 +3749,8 @@ export default class AiReadingCompanionPlugin extends Plugin {
       allowedKnowledgeScopes.includes(requestedKnowledgeScope)
         ? requestedKnowledgeScope
         : "";
-    // Only expose vault search when the reader explicitly requests local evidence.
-    const knowledgeRetriever = knowledgeScopePath && questionToolNeeds.localKnowledge
+    // Authorization grants tool access. Only an explicit request or model plan preloads notes.
+    const knowledgeRetriever = knowledgeScopePath
       ? new KnowledgeScopeRetriever({
           app: this.app,
           scopePath: knowledgeScopePath,
@@ -3759,7 +3759,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
           signal,
         })
       : null;
-    const historicalQuestionContext = knowledgeRetriever
+    const historicalQuestionContext = knowledgeRetriever && questionToolNeeds.localKnowledge
       ? await this.buildHistoricalQuestionContext(
           latestQuestion,
           knowledgeScopePath,
@@ -3882,8 +3882,8 @@ export default class AiReadingCompanionPlugin extends Plugin {
     let deterministicLocalEvidence = "";
     if (
       knowledgeRetriever &&
-      (resolvedQuestion.retrievalPlan.local === "search" ||
-        resolvedQuestion.retrievalPlan.local === "incremental")
+      (questionToolNeeds.localKnowledge || (resolvedQuestion.resolver === "model" &&
+        ["search", "incremental"].includes(resolvedQuestion.retrievalPlan.local)))
     ) {
       deterministicLocalEvidence = await knowledgeRetriever.buildInitialContext(
         resolvedQuestion.resolvedQuery,
@@ -3991,6 +3991,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
       "- Evidence blocks labeled Identity: personal_knowledge are the user's own recorded understanding (user cognition). Use them to calibrate explanations and anticipate what the user already believes, but keep them distinct from the article's claims and never treat them alone as objective fact.",
       "- The block labeled 'Reader notes on this document' lists excerpts the user explicitly confirmed in earlier reading sessions (user cognition, dated). Reference them as what the user previously confirmed, keep them distinct from the current article text, and when one conflicts with the article, surface the conflict together with the note's date instead of silently following either side.",
       "- Distinguish 'my retrieval did not return it' from 'the notes do not cover it'. Retrieval may miss sections that exist. Only claim the notes lack a topic after a dedicated retrieval attempt for that exact topic, and phrase misses as 'I did not find' rather than 'there is none'.",
+      knowledgeRetriever ? "Use RetrieveKnowledgeEvidence when the conversation implies missing note evidence, even on a brief follow-up. Resolve the topic from prior turns. Skip retrieval for self-contained explanations or when asked not to search. Conversation history is not note evidence." : "",
       "- When the user refers to earlier turns and that content is not visible in the recent conversation, use SearchConversationHistory to recover it verbatim. Never reconstruct earlier content from memory — if the archive search fails, say plainly that you cannot find it.",
       "- Content you explicitly label as your own explanation, general knowledge, or inference is welcome and will not be counted against citation rules. Only text attributed to the notes/article must actually come from them.",
     ].join("\n");
@@ -9728,7 +9729,7 @@ class AiReadingCompanionSettingTab extends PluginSettingTab {
       .setName(t("Allow folder-scoped retrieval"))
       .setDesc(
         t(
-          "When enabled, each conversation searches one authorized folder. If no folders are configured, the source note's own folder is used. No whole-vault vector index is created.",
+          "When enabled, AI may search one authorized folder based on the conversation. If no folders are configured, the source note's own folder is used. No whole-vault vector index is created.",
         ),
       )
       .addToggle((toggle) => {

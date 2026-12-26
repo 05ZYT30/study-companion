@@ -765,7 +765,7 @@ export class KnowledgeScopeRetriever {
           function: {
             name: "RetrieveKnowledgeEvidence",
             description:
-              "Retrieve directly relevant passages from the already-authorized Obsidian folder (the article being read and sibling notes). Use it whenever the question depends on document content beyond the selected passage — including follow-up questions that change topic or need evidence not yet shown. Prefer one well-formed, self-contained query (resolve pronouns against the conversation); a second, different query is allowed when the evidence is clearly insufficient. Search and passage reading are completed together.",
+              "Retrieve directly relevant passages from the already-authorized Obsidian folder (other Markdown notes, excluding the current file). Use it whenever the question depends on document content beyond the selected passage — including follow-up questions that change topic or need evidence not yet shown. Prefer one well-formed, self-contained query (resolve pronouns against the conversation); a second, different query is allowed when the evidence is clearly insufficient. Search and passage reading are completed together.",
             parameters: {
               type: "object",
               properties: {

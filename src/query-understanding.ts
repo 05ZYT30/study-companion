@@ -218,7 +218,7 @@ const RESOLVER_SYSTEM_PROMPT = [
   "You resolve follow-up questions for a reading assistant into self-contained retrieval queries.",
   'Return JSON only: {"resolvedQuery": string, "relation": "NEW_TOPIC"|"CONTINUE"|"REFINE"|"COMPARE"|"BRANCH"|"RETURN", "referents": object, "activeTopic": string, "local": "none"|"anchor_only"|"search"|"incremental", "history": "recent_only"|"search_archive", "web": "none"|"search"|"verify", "freshnessRequired": boolean}.',
   "resolvedQuery must fully replace pronouns/ellipsis using the previous turns, be searchable standalone, and keep the user's language.",
-  "local=anchor_only when the question only asks to explain already-shown material; incremental when it needs evidence not yet shown; search for a new topic; none only when notes are clearly irrelevant.",
+  "local=anchor_only when the question only asks to explain already-shown material; incremental when it needs evidence not yet shown; search when a new topic needs local evidence; none for general knowledge or when the reader declines retrieval.",
   "web=verify when the question asks whether something still holds / is up to date.",
 ].join("\n");
 

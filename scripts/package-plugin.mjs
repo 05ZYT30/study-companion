@@ -9,7 +9,7 @@ mkdirSync("dist", { recursive: true });
 const work = mkdtempSync(join(tmpdir(), "study-build-"));
 const root = join(work, id);
 mkdirSync(root);
-for (const file of ["main.js", "styles.css", "manifest.json", "LICENSE", "UPSTREAM.md"]) {
+for (const file of ["main.js", "styles.css", "manifest.json", "LICENSE", "UPSTREAM.md", "UPSTREAM.zh-CN.md"]) {
   copyFileSync(file, join(root, file));
 }
 const archive = id + "-" + version + ".zip";

@@ -23,4 +23,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
             --title "Study Companion $GITHUB_REF_NAME" --generate-notes \
-            main.js manifest.json styles.css dist/*.zip LICENSE UPSTREAM.md
+            main.js manifest.json styles.css dist/*.zip LICENSE UPSTREAM.md UPSTREAM.zh-CN.md

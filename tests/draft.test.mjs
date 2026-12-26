@@ -112,3 +112,15 @@ test('separate gaps retain their evidence under mixed understanding', () => {
 	assert.match(notes[1], /status: pending/);
 	assert.match(notes[1], /提问 3/);
 });
+
+const { formatMath } = await createJiti(import.meta.url).import('../src/study/math.ts');
+test('Obsidian formulas preserve code, vote order and existing aligned math', () => {
+	const original = '~~~latex\n% 距离\nd_1=2.6\\qquad\nd_2=0.6\\qquad\nd_3=0.4\n\n% 排序\nd_3 < d_2 < d_1\n~~~';
+	const result = formatMath(original);
+	assert.equal(result.split('&=').length, 4);
+	assert.ok(result.includes('排序\n\n$$\nd_3 < d_2 < d_1\n$$'));
+	assert.equal(formatMath(result), result);
+	assert.equal(formatMath('\\(\\alpha_i\\)'), '$\\alpha_i$');
+	const code = '~~~python\nprint("$$x$$")\n~~~';
+	assert.equal(formatMath(code), code);
+});

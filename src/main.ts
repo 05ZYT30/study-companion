@@ -1,3 +1,4 @@
+import { mathGuide, formatMath } from "./study/math";
 import { addSelfTest, annotateQuestion, evidenceId, reviewContext } from "./study/review";
 import { inspectBatch, recentBatches } from "./study/writing/disk";
 import { vaultHost } from "./study/writing/save";
@@ -3936,6 +3937,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
       "Answer the question directly. Do not list search steps or irrelevant matches. Mention limitations only when they affect the answer.",
       focusedEdit ? "选区补写：先给可直接插入的简短 Markdown，沿用原文符号，只补缺失内容。若无法判断所指符号，只问一个澄清问题。不要自行推测模型架构、引入无关章节或重复原文。必要假设单独简述。" : "",
       "Answer integrity rules:",
+      mathGuide,
       "- Cite only note sources that were actually returned by the retrieval tool this run, already quoted in the conversation, or present in the selected passage. Never present invented notes, sections, or headings as retrieved material.",
       "- If this turn performed no new retrieval, answer from the selected passage and evidence already shown in the conversation, without implying a fresh lookup.",
       "- Never end an answer with a bare announcement such as 'let me check the notes'. Either call the retrieval tool, or answer completely from the available material and state the limits.",
@@ -4065,6 +4067,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
       }
       assistantMessage.content = sanitized.content;
     }
+    if (typeof assistantMessage.content === "string") assistantMessage.content = formatMath(assistantMessage.content);
     assistantMessage.runPlan.questionRouting = {
       localKnowledge: Boolean(knowledgeRetriever),
       webSearch: useWebSearch,
@@ -8825,6 +8828,15 @@ class AiQuestionView extends ItemView {
 
   renderAssistantActions(message, card) {
     const actions = card.createDiv({ cls: "ai-agent-message-actions" });
+    const copy = actions.createEl("button", { cls: "ai-agent-message-action study-copy", attr: { "aria-label": "复制 Markdown", title: "复制 Markdown" } });
+    setIcon(copy.createSpan(), "copy");
+    copy.createSpan({ text: "Markdown" });
+    copy.onclick = async () => {
+      try {
+        await this.contentEl.win.navigator.clipboard.writeText(message.content);
+        new Notice("已复制 Markdown");
+      } catch { new Notice("无法写入剪贴板，请检查权限。"); }
+    };
     const addAllButton = actions.createEl("button", {
       cls: "ai-agent-message-action",
     });

@@ -14,7 +14,7 @@ const server = http.createServer(async (req, res) => {
 	const body = JSON.parse(raw);
 	requests.push(body);
 	const prompt = body.messages?.[0]?.content || '';
-	const content = prompt.includes('学习笔记编辑')
+	const content = JSON.stringify(body.messages).includes('KNN 排版测试') ? "参考点 $0,2,3$，查询点 $q=2.6$。\n\n```latex\n% 逐点距离\nd_1=|2.6-0|=2.6\\qquad\nd_2=|2.6-2|=0.6\\qquad\nd_3=|2.6-3|=0.4\n```\n\n排序\n\n$$d_3<d_2<d_1$$\n\n$k=1$：blue。\n\n$k=3$：red 两票，blue 一票，结果 red。" : prompt.includes('学习笔记编辑')
 		? JSON.stringify({
 				gaps: [
 					{
@@ -517,6 +517,34 @@ try {
     assert.doesNotMatch(JSON.stringify(edit.tools || []), /RetrieveKnowledgeEvidence/);
     assert.match(JSON.stringify(lookup.tools || []), /RetrieveKnowledgeEvidence/);
     report('focused edit and explicit search verified');
+    const math = await ui(async () => {
+      const a = window.app;
+      const v = a.workspace.getLeavesOfType('study-companion-chat')[0].view;
+      const content = await v.plugin.askAi({sourceFile:'Reading.md',excerpt:'KNN'},'KNN 排版测试',[],false,false,{});
+      const m = {id:693,role:'assistant',content};
+      v.appendMessage(m);
+      const wait = ms=>new Promise(r=>window.setTimeout(r,ms));
+      await wait(600);
+      let copied = '';
+      const cb = window.navigator.clipboard;
+      const old = Object.getOwnPropertyDescriptor(cb,'writeText');
+      Object.defineProperty(cb,'writeText',{configurable:true,value:async t=>{copied=t}});
+      try {m.el.querySelector('.study-copy').click();} finally {if(old)Object.defineProperty(cb,'writeText',old);else delete cb.writeText;}
+      const file = await a.vault.create('Calculation.md','');
+      const leaf = a.workspace.getLeaf('tab');
+      await leaf.setViewState({type:'markdown',state:{file:file.path,mode:'source'}});
+      leaf.view.editor.replaceSelection(copied);
+      await leaf.view.save();
+      const same = (await a.vault.read(file)).trim()===content.trim();
+      await leaf.setViewState({type:'markdown',state:{file:file.path,mode:'preview'}});
+      await wait(850);
+      const stats = el=>[el.querySelectorAll('.math-block').length,el.querySelectorAll('mjx-merror,.math-error').length,!!el.querySelector('mjx-mtable')];
+      return [copied,same,stats(m.bodyEl),stats(leaf.view.containerEl.querySelector('.markdown-preview-view')),m.bodyEl.scrollWidth <= m.bodyEl.clientWidth+1];
+    });
+    report('KNN Markdown',math);
+    assert.deepEqual(math.slice(1),[true,[2,0,true],[2,0,true],true]);
+    assert.equal(math[0].split('&=').length,4);
+    assert.ok(math[0].includes('blue') && math[0].includes('red') && !math[0].includes('qquad'));
     await ui(async()=> {
       const vault = window.app.vault;
       await vault.createFolder('Other');

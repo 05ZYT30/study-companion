@@ -3862,3 +3862,5 @@ button.study-reading-action:hover { background: var(--interactive-accent-hover);
 .study-render > :last-child { margin-bottom: 0; }
 mark.study-render :is(div,p) { display: inline; }
 .study-thread .study-render span { color: inherit; font-weight: inherit; }
+
+.ai-agent-message-body .math-block { max-width: 100%; overflow-x: auto; }

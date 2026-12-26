@@ -7933,13 +7933,14 @@ class AiQuestionView extends ItemView {
       const component = new Component();
       component.load();
       modal.onClose = () => { controller.abort(); component.unload(); };
-      const render = (el: HTMLElement, text: string) => {
+      const render = (el: HTMLElement, text: string, path = source) => {
         if (!el.ownerDocument) return;
         el.addClass("markdown-rendered", "study-render");
         const safe = text.replace(/!(?=\[)/g, "").replace(/<(?=\/?[a-z!])/gi, "&lt;")
           .replace(/^([ \t]*)(`{3,}|~~~+)[^\n]*/gm, "$1$2");
-        void MarkdownRenderer.render(this.app, safe, el, source, component).catch(() => el.setText(text));
+        void MarkdownRenderer.render(this.app, safe, el, path, component).catch(() => el.setText(text));
       };
+      modal.modalEl?.addClass("study-dialog");
       modal.titleEl.setText("核对发送内容");
       const body = modal.contentEl;
       const intro = body.createDiv({ cls: "study-intro" });
@@ -8034,7 +8035,7 @@ class AiQuestionView extends ItemView {
             } });
             const result = choose("自测结果", ["未填写", "通过", "未通过", "待核对"]);
             const supplement = fields.createDiv({ cls: "study-outcomes" });
-            const sections = [["原理与推导", gap.principle], ["完整例题", gap.example], ["迁移自测", gap.quiz]];
+            const sections = [["原理与推导", "principle"], ["完整例题", "example"], ["迁移自测", "quiz"]] as const;
             const additions = sections.map(([title]) => {
               const label = supplement.createEl("label");
               const box = label.createEl("input", { type: "checkbox" });
@@ -8047,6 +8048,13 @@ class AiQuestionView extends ItemView {
               panel.createEl("summary", { text });
               return panel.createEl("pre", { cls: "study-preview" });
             };
+            const correction = fields.createEl("details", { cls: "study-correct" });
+            correction.createEl("summary", { text: "修正草稿内容与公式" });
+            for (const [label, key] of [["问题成因","reason"],["解法","solution"],["下一步","remaining"],["前置","prerequisites"],["定义","definition"],["原理","principle"],["例题","example"],["自测","quiz"]] as const) {
+              const input = correction.createEl("label", { text: label }).createEl("textarea", { attr: { "aria-label": label, maxlength: "12000" } });
+              input.value = gap[key];
+              input.oninput = () => { gap[key] = input.value; refresh(); };
+            }
             const q = draftPanel("问题页草稿");
             const k = draftPanel("知识页草稿");
             const refresh = () => {
@@ -8077,11 +8085,11 @@ class AiQuestionView extends ItemView {
               return { question: question.current(), concept: concept.current(),
                 supplement: concept.current().kind === "reuse" ? sections
                   .filter((_, i) => additions[i].checked)
-                  .map(([title, text]) => "## " + title + "\n\n" + text).join("\n\n") : undefined,
+                  .map(([title, key]) => "## " + title + "\n\n" + gap[key]).join("\n\n") : undefined,
                 questionText: q.textContent, conceptText: k.textContent };
             });
           }
-          addPlanPreview(body, this.app, source, session.context.studyAnchor, gaps.map(gap => gap.concept), collect, gaps.map(gap => gap.clarification));
+          addPlanPreview(body, this.app, source, session.context.studyAnchor, gaps.map(gap => gap.concept), collect, gaps.map(gap => gap.clarification), render);
         } catch (error) {
           if (!controller.signal.aborted) {
             feedback.setText(error instanceof SyntaxError ? "模型未返回有效 JSON，请重试。" : String(error.message || error));

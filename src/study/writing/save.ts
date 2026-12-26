@@ -53,22 +53,30 @@ export function validateDraft(change: Change, paths: Set<string>) {
     throw new Error("缺少规范的笔记头：" + change.path);
   if (/!\[|<\/?[a-zA-Z][^>\n]*>|<%|```|~~~|`\$|\]\(\s*(?:javascript|obsidian|file):/i.test(text))
     throw new Error("草稿包含嵌入、脚本或代码块，请先检查。");
-  let display = false;
-  for (const line of text.split(/\r?\n/)) {
-    if (line.trim() === "$$") { display = !display; continue; }
-    const math = line.replace(/\\\$/g, "");
-    if (math.includes("$$") || math.split("$").length % 2 === 0 ||
-        (display && line.includes("[[")) || /\$[^$]*\[\[[^$]*\$/.test(line.replace(/\$[^$\n]*?\$/g, match => match.includes("[[") ? match : "")))
-      throw new Error("公式格式异常：" + change.path);
+  let display = 0;
+  const fail = (line: number, reason: string) => {
+    throw new Error(change.path + " · " + (change.before === null ? "新建页" : "追加草稿") +
+      "第 " + line + " 行：" + reason + "。请修正后重新预览。");
+  };
+  for (const [index, line] of text.split(/\r?\n/).entries()) {
+    const n = index + 1;
+    if (line.trim() === "$$") { display = display ? 0 : n; continue; }
+    const math = line.replace(/\\\\|\\\$/g, "");
+    if (math.includes("$$")) fail(n, "独立公式的两个 $$ 必须各占一行");
+    if (display && math.includes("$")) fail(n, "独立公式内不能嵌套 $");
+    if (!display && math.split("$").length % 2 === 0) fail(n, "行内公式 $ 未配对，普通美元符请转义");
+    if (display ? math.includes("[[") : math.split("$").some((part, i) => i % 2 && part.includes("[[")))
+      fail(n, "请将双链移出公式");
   }
-  if (display) throw new Error("公式未闭合：" + change.path);
+  if (display) fail(display, "缺少结束的 $$");
   for (const match of text.matchAll(/\[\[([^\]]+)\]\]/g)) {
     const target = match[1].split("|")[0] + ".md";
     if (!paths.has(target)) throw new Error("双链目标未核对：" + target);
   }
 }
 
-export async function savePlan(app: App, changes: Change[], commit: boolean) {
+export async function savePlan(app: App, changes: Change[], commit: boolean, progress: (stage: string) => void = () => {}) {
+  progress("检查草稿与目录");
   const host = vaultHost(app);
   const files = changes.filter(c => c.before !== c.after);
   if (!files.length) throw new Error("当前计划没有需要写入的变更。");
@@ -88,8 +96,9 @@ export async function savePlan(app: App, changes: Change[], commit: boolean) {
   const store = new DiskStore(host);
   let result = "";
   await applyBatch(changes, store, async () => {
+    if (commit) progress("本地 Git 提交");
     result = await recordCommit();
-  });
+  }, progress);
   return result;
 
   async function recordCommit() {

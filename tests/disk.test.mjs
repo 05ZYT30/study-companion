@@ -134,3 +134,13 @@ test("changed directory policy, unsaved editors and invalid generated Markdown b
     assert.throws(()=>validateDraft({...plan[0],after:draft.knowledge+suffix},new Set()));
   assert.deepEqual(await fs.readdir(file("10 基础")),[]);
 });
+
+test("math errors identify new or appended draft lines and leave ordinary KNN expressions intact", () => {
+  const validate = (tail,before=null) => validateDraft({...plan[0],before,after:draft.knowledge+"\n"+tail},new Set());
+  validate("如何选择 $k$，较小的 $k$ 与较大的 $k$。");
+  validate("$$\n\\begin{aligned}\nd_1 &= 2.6\\\\\nd_2 &= 0.6\n\\end{aligned}\n$$");
+  assert.throws(()=>validate("遗漏 $k"), /新建页第 \d+ 行.*未配对/);
+  assert.throws(()=>validate("$$\nx", "old"), /追加草稿第 \d+ 行.*缺少结束/);
+  assert.throws(()=>validate("$$\n$x$\n$$"), /嵌套/);
+  assert.throws(()=>validate("$x$ 和 $[[x]]$"), /双链移出/);
+});

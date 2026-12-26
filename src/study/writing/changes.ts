@@ -102,8 +102,8 @@ export async function planChanges(
 }
 
 export async function verifyVersions(changes: Change[], read: ReadNote) {
-  for (const change of changes) {
+  await Promise.all(changes.map(async change => {
     if (await read(change.path) !== change.before)
       throw new Error("预览后文件发生变化，请重新生成计划：" + change.path);
-  }
+  }));
 }

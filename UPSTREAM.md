@@ -9,3 +9,5 @@ Study Companion modifies the plugin identity, settings, user interface, context-
 The reading sidebar uses compact answer actions and message-specific learning controls. The review dialog separates conversation excerpts, draft pages and file changes.
 
 Version 0.1.1 removes the upstream Langfuse client, its settings and trace hooks from model and tool calls.
+
+The development build adds ribbon and pop-out controls, context-sensitive editing prompts, clickable citations, math formatting, Markdown copying, rendered previews and timed save feedback.

@@ -105,6 +105,8 @@ This version recognizes existing top-level folders listed in backticks under tha
 
 ### 2. Ask and follow up
 
+In the development build, use 打开学习对话 in the ribbon or command palette to open chat without a selection. Pop out the current chat from the sidebar header. Follow verified note links to the source or use 复制 Markdown to copy the answer with its math delimiters.
+
 Create `Reading.md` with “I need to understand variance.” Select “variance” and click the reading-mode AI action or use the command palette in editing mode.
 
 > **You** What is variance? Why can't we just average the deviations?
@@ -134,6 +136,8 @@ For a concept named Variance, the proposed edit might look like this.
 | --- | --- |
 | `10 Basics/What is variance.md` | Question, explanation, status and review history |
 | `10 Basics/Variance.md` | Definition, worked calculation and self-test |
+
+The development build renders math in the review dialog. Inspect the raw payload or switch between rendered file changes and Markdown. For formula errors, locate the draft line, edit it under 修正草稿内容与公式 and preview again. The footer shows progress. Hover over it for timings.
 
 ### 4. Return to a pending question
 

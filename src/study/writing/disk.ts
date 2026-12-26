@@ -129,8 +129,10 @@ export class DiskStore implements BatchStore {
 
   async replace(relative: string, expected: string | null, next: string | null) {
     await this.checkpoint("intent", [relative]);
-    const { full } = await this.path(relative);
-    if (await this.read(relative) !== expected) throw new Error("内容已变化：" + relative);
+    const { full, exists } = await this.path(relative);
+    const currentText = exists ? await fs.readFile(full, "utf8") : null;
+    this.host.checkEditor(relative, currentText);
+    if (currentText !== expected) throw new Error("内容已变化：" + relative);
     if (expected === null && next !== null) {
       // Publish the fully synced temporary file without overwriting any concurrent creation.
       const temp = join(this.dir, randomUUID() + ".tmp");

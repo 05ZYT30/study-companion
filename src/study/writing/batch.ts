@@ -10,27 +10,33 @@ export interface BatchStore {
   replace(path: string, expected: string | null, next: string | null): Promise<void>;
 }
 
-export async function applyBatch(plan: readonly Change[], store: BatchStore, afterCommit?: () => Promise<void>) {
+export async function applyBatch(plan: readonly Change[], store: BatchStore, afterCommit?: () => Promise<void>, progress: (stage: string) => void = () => {}) {
   const changes = plan.map(item => ({ ...item }));
   const writes = changes.filter(item => item.before !== item.after);
   if (!writes.length) return;
+  progress("获取写入锁");
   const release = await store.acquire();
   const done: Change[] = [];
   try {
+    progress("核对文件版本");
     await verifyVersions(changes, path => store.read(path));
+    progress("检查工作区和备份");
     await store.backup(writes);
     await store.checkpoint("prepared", writes.map(item => item.path));
     try {
       for (const item of writes) {
+        progress("写入 " + (done.length + 1) + "/" + writes.length);
         await store.replace(item.path, item.before, item.after);
         done.push(item);
         await store.checkpoint("written", done.map(entry => entry.path));
       }
+      progress("校验写入结果");
       for (const item of changes) {
         if (await store.read(item.path) !== item.after) throw new Error("写后校验失败：" + item.path);
       }
       await store.checkpoint("complete", done.map(entry => entry.path));
     } catch (cause) {
+      progress("回滚变更");
       const conflicts: string[] = [];
       for (const item of done.reverse()) {
         try {

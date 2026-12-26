@@ -6,6 +6,7 @@ import { planChanges, verifyVersions, type Choice } from "./changes";
 export function addPlanPreview(
   body: HTMLElement, app: App, source: string, anchor: ReturnType<typeof captureAnchor>,
   labels: string[], collect: (() => Choice | null)[], explanations: (string | undefined)[] = [],
+  render?: (el: HTMLElement, text: string, path: string) => void,
 ) {
   const vault = app.vault;
   const bar = body.createDiv({ cls: "study-link-bar" });
@@ -23,8 +24,12 @@ export function addPlanPreview(
   });
   const preview = bar.createEl("button", { text: "预览文件变更", cls: "mod-cta" });
   const report = body.createDiv({ cls: "study-report" });
+  const status = body.parentElement?.createDiv({ cls: "study-status", attr: { role: "status", "aria-live": "polite" } });
+  let saving = false;
   let revision = 0;
   const invalidate = () => {
+    if (saving) return;
+    status?.setText("");
     revision++;
     report.empty();
     preview.disabled = false;
@@ -39,6 +44,7 @@ export function addPlanPreview(
     return vault.read(file);
   };
   preview.onclick = async () => {
+    if (saving || preview.disabled) return;
     invalidate();
     const current = revision;
     preview.disabled = true;
@@ -53,8 +59,22 @@ export function addPlanPreview(
         const action = item.before === null ? "新建" : item.before === item.after ? "复用" : "修改";
         report.createEl("h4", { text: action + " · " + item.path });
         if (item.before === item.after) continue;
-        if (item.before !== null) report.createEl("pre", { cls: "study-preview", text: "原文\n" + item.before });
-        report.createEl("pre", { cls: "study-preview study-after", text: (item.before === null ? "" : "修改后\n") + item.after });
+        const show = (label: string, text: string, after: boolean) => {
+          const panel = report.createDiv({ cls: after ? "study-after" : "study-before" });
+          panel.createSpan({ text: label });
+          const toggle = panel.createEl("button", { text: "源码" });
+          const view = panel.createDiv({ cls: "study-preview" });
+          const raw = panel.createEl("pre", { cls: "study-preview", text });
+          raw.hidden = true;
+          toggle.onclick = () => {
+            raw.hidden = !raw.hidden;
+            view.hidden = !raw.hidden;
+            toggle.setText(raw.hidden ? "源码" : "渲染");
+          };
+          render?.(view, text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""), item.path);
+        };
+        if (item.before !== null) show("修改前", item.before, false);
+        show(item.before === null ? "新建内容" : "修改后", item.after, true);
       }
       const check = report.createEl("button", { text: "重新核对文件版本" });
       const message = report.createEl("p");
@@ -69,17 +89,42 @@ export function addPlanPreview(
           for (const commit of [false, true]) {
             const button = confirm.createEl("button", { text: commit ? "保存并在笔记库本地提交" : "仅保存" });
             button.onclick = async () => {
-              if (revision !== current || !button.isConnected) return;
+              if (saving || revision !== current || !button.isConnected) return;
+              saving = true;
               confirm.empty();
               preview.disabled = check.disabled = true;
-              const controls = Array.from(body.querySelectorAll("select"));
+              const controls = Array.from(body.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement>(
+                "select:enabled, textarea:enabled, input:enabled, button:enabled"
+              ));
               controls.forEach(control => { control.disabled = true; });
-              message.setText("正在核对版本并写入…");
-              try { message.setText(await savePlan(app, changes, commit)); }
-              catch (error) {
-                message.setText("请核对文件和备份记录。" + String(error.message || error));
+              const start = performance.now();
+              const times: string[] = [];
+              const notify = (text: string) => {
+                if (status) { message.setText(""); status.setText(text); }
+                else message.setText(text);
+              };
+              const progress = (stage: string) => {
+                times.push(stage + " +" + Math.round(performance.now() - start) + "ms");
+                notify("正在" + stage + "…");
+              };
+              progress("准备保存");
+              status?.setAttribute("aria-busy", "true");
+              try {
+                const result = await savePlan(app, changes, commit, progress);
+                for (const control of controls) {
+                  if (control.closest(".study-before, .study-after")) control.disabled = false;
+                }
+                notify(result + " · " + Math.round(performance.now() - start) + " ms");
+              } catch (error) {
+                notify("保存失败 · " + String(error.message || error));
                 controls.forEach(control => { control.disabled = false; });
-                preview.disabled = false;
+                preview.disabled = check.disabled = save.disabled = false;
+              } finally {
+                saving = false;
+                if (status) {
+                  status.removeAttribute("aria-busy");
+                  status.title = times.join("\n");
+                }
               }
             };
           }
@@ -87,18 +132,19 @@ export function addPlanPreview(
         };
       }
       check.onclick = async () => {
+        if (saving) return;
         check.disabled = true;
         try {
           await verifyVersions(changes, read);
-          message.setText("当前版本与预览一致。");
+          if (!saving && current === revision) message.setText("当前版本与预览一致。");
         } catch (error) {
-          message.setText(String(error.message || error));
+          if (!saving && current === revision) message.setText(String(error.message || error));
         } finally {
-          check.disabled = false;
+          if (!saving && !preview.disabled) check.disabled = false;
         }
       };
     } catch (error) {
-      if (current === revision) report.createEl("p", { text: String(error.message || error) });
+      if (current === revision) { status?.setText(String(error.message || error)); report.createEl("p", { text: String(error.message || error) }); }
     } finally {
       if (current === revision) {
         preview.disabled = false;

@@ -67,7 +67,7 @@ json(profile, 'obsidian.json', {
 json(conf, 'community-plugins.json', ['study-companion']);
 json(conf, 'app.json', { livePreview: true, defaultViewMode: 'preview' });
 for (const f of ['main.js', 'styles.css', 'manifest.json'])
-	fs.copyFileSync(f, path.join(plugin, f));
+	fs.copyFileSync(path.join(process.env.STUDY_TEST_PLUGIN_DIR || '.', f), path.join(plugin, f));
 json(plugin, 'data.json', {
 	aiConversationOpenMode: 'sidebar',
 	langfuseEnabled: true,
@@ -226,6 +226,18 @@ try {
 	await delay(300);
 	assert.ok(await ui(() => ['h3','strong','li','a.internal-link','code','.math-inline','.math-block'].every(sel=>document.querySelector('.study-thread '+sel))));
 	assert.ok(await ui(()=>document.querySelector('.study-intro pre').textContent.includes('**平方**')));
+	assert.ok(await ui(() => {
+		const area = document.querySelector('.study-dialog .modal-content');
+		const wasDark = document.body.classList.contains('theme-dark');
+		const visible = () => area.scrollWidth <= area.clientWidth+1 && !!area.querySelector('.math-block mjx-container');
+		const first = visible();
+		document.body.classList.toggle('theme-dark', !wasDark);
+		document.body.classList.toggle('theme-light', wasDark);
+		const second = visible();
+		document.body.classList.toggle('theme-light', !wasDark);
+		document.body.classList.toggle('theme-dark', wasDark);
+		return first && second;
+	}));
 	report('rendered markdown and original data verified');
 	assert.equal(await ui(() => document.querySelector('.study-intro mark')?.textContent), '方差');
 	assert.equal(await ui(() => document.querySelectorAll('.study-thread > div').length), 2);
@@ -239,7 +251,7 @@ try {
 		}),
 	);
 	await delay(650);
-	assert.equal(await ui(() => document.querySelectorAll(".study-gap details").length), 2);
+	assert.equal(await ui(() => document.querySelectorAll(".study-gap details:not(.study-correct)").length), 2);
 	report(
 		await ui(() =>
 			[...document.querySelectorAll('.modal select')].map((e) =>
@@ -260,11 +272,69 @@ try {
 				JSON.stringify(text) +
 				').click()',
 		);
-	await click('预览文件变更');
-	await delay(350);
-	await click('确认保存…');
-	await click('仅保存');
-	await delay(1100);
+    const changeFormula = value => evaluate(`(() => {
+      const edit = document.querySelector('.study-correct textarea[aria-label="例题"]');
+      edit.closest('details').open = true;
+      edit.value = ${JSON.stringify(value)};
+      edit.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    const save = async () => { await click('确认保存…'); await click('仅保存'); };
+    await changeFormula('KNN 的 $k 未配对');
+    await click('预览文件变更');
+    await delay(350);
+    await save();
+    await delay(250);
+    const statusText = () => evaluate('document.querySelector(".study-status").textContent');
+    const failure = await statusText();
+    report('formula error',failure);
+    assert.match(failure,/Variance.md.*第 \d+ 行.*未配对/);
+    assert.equal(fs.existsSync(path.join(vault,'10 基础/Variance.md')), false);
+    assert.equal(fs.readFileSync(path.join(vault,'Reading.md'),'utf8'),'# 示例\n\n这里需要理解方差。\n');
+    await changeFormula('KNN 的 $k$ 与 $k$。\n\n$$\n\\begin{aligned}\nd_1 &= 2.6\\\\\nd_2 &= 0.6\n\\end{aligned}\n$$');
+    await click('预览文件变更');
+    await delay(600);
+    const previewState = await ui(async () => {
+      const modal = document.querySelector('.study-dialog');
+      const area = modal.querySelector('.modal-content');
+      const bar = modal.querySelector('.modal-close-button');
+      const head = modal.querySelector('.modal-title');
+      const pos = () => [bar.getBoundingClientRect().top,head.getBoundingClientRect().top];
+      area.scrollTop = 0;
+      const start = pos();
+      area.scrollTop = area.scrollHeight;
+      const panel = modal.querySelector('.study-after');
+      const toggle = panel.querySelector('button');
+      toggle.click();
+      const raw = panel.querySelector('pre');
+      const source = !raw.hidden && raw.textContent.includes('d_1');
+      toggle.click();
+      return [start,pos(),area.scrollTop>0,source,raw.hidden,!!panel.querySelector('mjx-mtable'),!!modal.querySelector('.study-before'),!!modal.querySelector('.study-after a.internal-link')];
+    });
+    report('fixed and rendered',previewState);
+    assert.deepEqual(previewState[0],previewState[1]);
+    assert.ok(previewState.slice(2).every(Boolean));
+    await ui(()=>{
+      const vault = window.app.vault;
+      const orig = vault.process;
+      vault.process = async function(...args){
+        vault.process = orig;
+        await new Promise(r=>window.setTimeout(r,700));
+        return orig.apply(this,args);
+      };
+    });
+    await save();
+    await delay(250);
+    const pending = await ui(()=>{
+      const status = document.querySelector('.study-status');
+      const rect = status.getBoundingClientRect();
+      return [status.getAttribute('aria-busy'),status.textContent,rect.height>0 && rect.bottom<=window.innerHeight,Array.from(document.querySelectorAll('.study-report button')).every(b=>b.disabled)];
+    });
+    report('slow write',pending);
+    assert.equal(pending[0],'true');
+    assert.ok(pending[1].includes('正在') && pending[2] && pending[3]);
+    for(let i=0;i<80 && !(await statusText()).includes('已保存');i++)await delay(75);
+    assert.match(await statusText(),/已保存/);
+    report('timings',await evaluate('document.querySelector(".study-status").title'));
 	report(
 		await ui(() => [
 			document

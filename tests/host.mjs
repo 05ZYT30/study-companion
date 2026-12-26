@@ -34,7 +34,7 @@ const server = http.createServer(async (req, res) => {
 					},
 				],
 			})
-		: '方差是偏差平方的期望。';
+		: '### 方差\n\n**平方** $x$\n\n- 例子 [[Reading]]\n\n$$\nx^2\n$$\n\n`code`';
 	res.writeHead(200, { 'Content-Type': 'application/json' });
 	res.end(
 		JSON.stringify({
@@ -222,6 +222,9 @@ try {
 			.click(),
 	);
 	await delay(300);
+	assert.ok(await ui(() => ['h3','strong','li','a.internal-link','code','.math-inline','.math-block'].every(sel=>document.querySelector('.study-thread '+sel))));
+	assert.ok(await ui(()=>document.querySelector('.study-intro pre').textContent.includes('**平方**')));
+	report('rendered markdown and original data verified');
 	assert.equal(await ui(() => document.querySelector('.study-intro mark')?.textContent), '方差');
 	assert.equal(await ui(() => document.querySelectorAll('.study-thread > div').length), 2);
 	report(

@@ -7920,20 +7920,29 @@ class AiQuestionView extends ItemView {
       if (data.length > 48000) throw new Error("本分支过长，请先选择较短的分支。");
       const modal = new Modal(this.app);
       const controller = new AbortController();
-      modal.onClose = () => controller.abort();
+      const component = new Component();
+      component.load();
+      modal.onClose = () => { controller.abort(); component.unload(); };
+      const render = (el: HTMLElement, text: string) => {
+        if (!el.ownerDocument) return;
+        el.addClass("markdown-rendered", "study-render");
+        const safe = text.replace(/!(?=\[)/g, "").replace(/<(?=\/?[a-z!])/gi, "&lt;")
+          .replace(/^([ \t]*)(`{3,}|~~~+)[^\n]*/gm, "$1$2");
+        void MarkdownRenderer.render(this.app, safe, el, source, component).catch(() => el.setText(text));
+      };
       modal.titleEl.setText("核对发送内容");
       const body = modal.contentEl;
       const intro = body.createDiv({ cls: "study-intro" });
       intro.createEl("p", { text: "将选区、同行上下文和当前对话发给模型。生成草稿时不会写入笔记。" });
       const excerpt = intro.createEl("blockquote");
       excerpt.createSpan({ text: context?.before });
-      excerpt.createEl("mark", { text: session.context.excerpt });
+      render(excerpt.createEl("mark"), session.context.excerpt || "");
       excerpt.createSpan({ text: context?.after });
       const thread = intro.createDiv({ cls: "study-thread" });
       for (const turn of turns) {
         const line = thread.createDiv();
         line.createSpan({ text: turn.role === "user" ? "你" : "AI" });
-        line.createEl("div", { text: turn.content });
+        render(line.createDiv(), turn.content);
       }
       const raw = intro.createEl("details");
       raw.createEl("summary", { text: "查看完整发送数据" });

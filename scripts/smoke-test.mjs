@@ -84,6 +84,7 @@ const obsidianMock = {
   Plugin,
   PluginSettingTab,
   Platform: {
+    isDesktop: true,
     isMobile: false,
     isMobileApp: false,
   },
@@ -1912,6 +1913,7 @@ assert.equal(
 plugin.settings.uiLanguage = "en";
 assert.equal(typeof registeredViewFactory, "function");
 
+obsidianMock.Platform.isDesktop = false;
 obsidianMock.Platform.isMobile = true;
 let mobileViewState = null;
 let popoutRequested = false;
@@ -1933,6 +1935,7 @@ plugin.app.workspace = {
 assert.equal(await plugin.getAiConversationLeaf(), mobileLeaf);
 assert.equal(mobileViewState.type, registeredViewType);
 assert.equal(popoutRequested, false);
+obsidianMock.Platform.isDesktop = true;
 obsidianMock.Platform.isMobile = false;
 plugin.app.workspace = {
   on: () => ({}),

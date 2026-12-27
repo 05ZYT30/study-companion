@@ -24,3 +24,5 @@ npm run package:plugin
 ## 维护者发布流程
 
 同步 package.json、package-lock.json、manifest.json 和 versions.json。确认本地测试通过后，推送与 manifest 版本完全相同的标签，例如 `0.1.0`，不加 v 前缀。GitHub Actions 校验版本并创建草稿。检查 main.js、manifest.json、styles.css、许可文件和 ZIP，在空白库试装后手动发布。提交到社区插件目录是单独步骤。
+
+运行 `npm run test:host` 前可设置 `STUDY_FORM=phone` 或 `STUDY_FORM=tablet`。测试在隔离的桌面 Obsidian 中模拟平台、视口和触摸，拒绝加载 Node 模块，检查草稿与原文。清除此变量后再次运行桌面回归。真机另测键盘、安全区和选区菜单。

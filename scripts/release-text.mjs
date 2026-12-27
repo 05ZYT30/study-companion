@@ -1,6 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
-import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
-import { transform } from 'esbuild';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { build, transform } from 'esbuild';
 
 // Deduplicate static UI text, model instructions and translations. Never pack
 // executable code. The runtime only decodes a JSON array of strings and maps.
@@ -12,6 +13,20 @@ export async function bundleText(code) {
 		true,
 		ts.ScriptKind.JS,
 	);
+	// Alias repeated property reads without changing public or persisted keys.
+	const accesses = new Map();
+	function count(node) {
+		if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)) {
+			const key = node.name.text;
+			if (key.length >= 6) accesses.set(key, (accesses.get(key) || 0) + 1);
+		}
+		ts.forEachChild(node, count);
+	}
+	count(tree);
+	const aliases = new Map();
+	for (const [key, uses] of accesses) {
+		if ((key.length - 3) * uses > key.length + 7) aliases.set(key, '__studyKey' + aliases.size);
+	}
 	const pool = [];
 	const refs = new Map();
 	const patches = [];
@@ -32,6 +47,12 @@ export async function bundleText(code) {
 		]);
 	}
 	function visit(node) {
+		if (ts.isPropertyAccessExpression(node) && aliases.has(node.name.text)) {
+			visit(node.expression);
+			const key = aliases.get(node.name.text);
+			patches.push([node.expression.end, node.end, (node.questionDotToken ? '?.' : '') + '[' + key + ']']);
+			return;
+		}
 		if (
 			ts.isObjectLiteralExpression(node) &&
 			node.properties.length > 100 &&
@@ -69,17 +90,20 @@ export async function bundleText(code) {
 	}
 	visit(tree);
 	const json = JSON.stringify(pool);
-	const encoded = brotliCompressSync(json).toString('base64');
+	const encoded = deflateRawSync(json, { level: 9 }).toString('base64');
 	if (
-		brotliDecompressSync(Buffer.from(encoded, 'base64')).toString() !== json
+		inflateRawSync(Buffer.from(encoded, 'base64')).toString() !== json
 	)
 		throw new Error('Release text failed round-trip check');
-	let output =
-		'const ' +
-		symbol +
-		'=JSON.parse(require("node:zlib").brotliDecompressSync(Buffer.from("' +
-		encoded +
-		'","base64")).toString());\n';
+	// Bundle only the browser decoder. Mobile Obsidian has no Node built-ins.
+	const decoder = await build({
+		stdin: { contents: 'export { inflateSync } from "fflate/browser"', resolveDir: process.cwd() },
+		bundle: true, write: false, format: 'iife', globalName: '__decoder', minify: true,
+	});
+	let output = decoder.outputFiles[0].text + 'const ' + symbol +
+		'=JSON.parse(new TextDecoder().decode(__decoder.inflateSync(Uint8Array.from(atob("' +
+		encoded + '"),c=>c.charCodeAt(0)))));\n';
+	for (const [key, alias] of aliases) output += 'var ' + alias + '=' + JSON.stringify(key) + ';';
 	let start = 0;
 	for (const [from, to, replacement] of patches) {
 		output += code.slice(start, from) + replacement;
@@ -92,5 +116,6 @@ export async function bundleText(code) {
 		target: 'es2021',
 		format: 'cjs',
 	});
-	return result.code;
+	const notice = await readFile(new URL('../node_modules/fflate/LICENSE', import.meta.url), 'utf8');
+	return '/*! fflate\n' + notice + '\n*/\n' + result.code;
 }

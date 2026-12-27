@@ -1,7 +1,11 @@
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createJiti } from 'jiti';
-const jiti = createJiti(import.meta.url);
+const jiti = createJiti(import.meta.url, {
+	alias: { obsidian: fileURLToPath(new URL('./desktop-platform.mjs', import.meta.url)) },
+});
+await (await jiti.import('../src/study/desktop-runtime.ts')).desktop();
 const { planChanges, verifyVersions } = await jiti.import(
 	'../src/study/writing/changes.ts',
 );
@@ -246,4 +250,17 @@ test('only explicitly selected concept sections are appended, once', async () =>
 		planChanges([{ ...item, supplement: '全部重写' }], source, read),
 		/指定/,
 	);
+});
+
+test('strict review rejects a remote edit even when the local quote still matches', async () => {
+	const { sourceVersion } = await jiti.import('../src/study/anchor.ts');
+	const { files, read } = fixture();
+	const initial = text + 'a'.repeat(100) + '\n';
+	files.set(source, initial);
+	const selection = link(initial);
+	selection.anchor.revision = await sourceVersion(initial);
+	await planChanges([choice], source, read, selection);
+	files.set(source, initial + 'new paragraph');
+	await assert.rejects(planChanges([choice], source, read, selection), /原文已变化/);
+	assert.equal(files.get(source), initial + 'new paragraph');
 });

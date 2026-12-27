@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
+import { runtime } from './desktop-runtime';
 
 export function evidenceId(
 	session: { id: unknown; createdAt: unknown },
 	messageId: unknown,
 ) {
-	return createHash('sha256')
+	return runtime.crypto.createHash('sha256')
 		.update(JSON.stringify([session.id, session.createdAt, messageId]))
 		.digest('hex')
 		.slice(0, 24);

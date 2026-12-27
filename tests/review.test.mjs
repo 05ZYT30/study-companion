@@ -1,7 +1,11 @@
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createJiti } from 'jiti';
-const jiti = createJiti(import.meta.url);
+const jiti = createJiti(import.meta.url, {
+	alias: { obsidian: fileURLToPath(new URL('./desktop-platform.mjs', import.meta.url)) },
+});
+await (await jiti.import('../src/study/desktop-runtime.ts')).desktop();
 const {
 	evidenceId,
 	annotateQuestion,

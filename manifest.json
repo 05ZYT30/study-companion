@@ -5,5 +5,5 @@
   "minAppVersion": "1.11.4",
   "description": "Ask AI about selected passages, turn discussions into linked Markdown notes, and revisit unresolved questions.",
   "author": "Study Companion contributors",
-  "isDesktopOnly": true
+  "isDesktopOnly": false
 }

@@ -1,14 +1,12 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import * as fs from "node:fs/promises";
-import { join } from "node:path";
+import { runtime } from "../desktop-runtime";
 import type { App, FileSystemAdapter, MarkdownView } from "obsidian";
 import { DiskStore, type Host } from "./disk";
 import { applyBatch } from "./batch";
 import { identity, type Change } from "./changes";
 import { allowedFolders } from "../knowledge/placement";
 
-const run = promisify(execFile);
+const { fs, path: nodePath, child, util } = runtime;
+const run = util.promisify(child.execFile);
 
 async function git(root: string, args: string[]) {
   const result = await run("git", ["--literal-pathspecs", "-c", "core.fsmonitor=false", ...args],
@@ -17,7 +15,7 @@ async function git(root: string, args: string[]) {
 }
 
 async function repository(root: string) {
-  try { await fs.lstat(join(root, ".git")); return true; }
+  try { await fs.lstat(nodePath.join(root, ".git")); return true; }
   catch (error) { if (error.code === "ENOENT") return false; throw error; }
 }
 

@@ -1,8 +1,9 @@
-import * as fs from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { randomUUID, createHash } from "node:crypto";
+import { runtime } from "../desktop-runtime";
 import { identity, type Change } from "./changes";
 import type { BatchStore } from "./batch";
+
+const { fs, path: nodePath, crypto } = runtime;
+const { randomUUID, createHash } = crypto;
 
 export interface Host {
   root: string;
@@ -50,8 +51,8 @@ export class DiskStore implements BatchStore {
 
   constructor(host: Host) {
     this.host = host;
-    this.root = resolve(host.root);
-    this.dir = join(this.root, ".note-backups", this.id);
+    this.root = nodePath.resolve(host.root);
+    this.dir = nodePath.join(this.root, ".note-backups", this.id);
   }
 
   private async path(relative: string) {
@@ -62,10 +63,10 @@ export class DiskStore implements BatchStore {
     let parent = this.root;
     await safeDirectory(parent);
     for (const part of parts.slice(0, -1)) {
-      parent = join(parent, part);
+      parent = nodePath.join(parent, part);
       await safeDirectory(parent);
     }
-    const full = join(parent, parts.at(-1));
+    const full = nodePath.join(parent, parts.at(-1));
     const info = await stat(full);
     if (info && (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1))
       throw new Error("拒绝链接或非普通文件：" + relative);
@@ -81,7 +82,7 @@ export class DiskStore implements BatchStore {
 
   async acquire() {
     await safeDirectory(this.root);
-    const lock = join(this.root, ".codex-write.lock");
+    const lock = nodePath.join(this.root, ".codex-write.lock");
     const owner = JSON.stringify({ task: "study-companion", id: this.id, at: new Date() });
     try { await durable(lock, owner); }
     catch (error) {
@@ -97,14 +98,14 @@ export class DiskStore implements BatchStore {
   }
 
   private async assertOwner() {
-    if (!this.locked || JSON.parse(await fs.readFile(join(this.root, ".codex-write.lock"), "utf8")).id !== this.id)
+    if (!this.locked || JSON.parse(await fs.readFile(nodePath.join(this.root, ".codex-write.lock"), "utf8")).id !== this.id)
       throw new Error("写入锁不再属于本批次。");
   }
 
   async backup(changes: readonly Change[]) {
     await this.assertOwner();
     await this.host.preflight(changes.map(c => c.path));
-    const base = join(this.root, ".note-backups");
+    const base = nodePath.join(this.root, ".note-backups");
     if (!await stat(base)) await fs.mkdir(base);
     await safeDirectory(base);
     await fs.mkdir(this.dir);
@@ -112,19 +113,19 @@ export class DiskStore implements BatchStore {
     for (const item of changes) {
       await this.path(item.path);
       if (item.before !== null) {
-        const file = join(this.dir, "before", item.path);
-        await fs.mkdir(join(file, ".."), { recursive: true });
+        const file = nodePath.join(this.dir, "before", item.path);
+        await fs.mkdir(nodePath.join(file, ".."), { recursive: true });
         await durable(file, item.before);
         if ((await fs.readFile(file, "utf8")) !== item.before) throw new Error("备份核验失败。");
       }
       entries.push({ path: item.path, before: digest(item.before), after: digest(item.after) });
     }
-    await durable(join(this.dir, "manifest.json"), JSON.stringify({ id: this.id, entries }, null, 2));
+    await durable(nodePath.join(this.dir, "manifest.json"), JSON.stringify({ id: this.id, entries }, null, 2));
   }
 
   async checkpoint(stage: string, paths: string[]) {
     await this.assertOwner();
-    await durable(join(this.dir, "journal.jsonl"), JSON.stringify({ at: new Date(), stage, paths }) + "\n", "a");
+    await durable(nodePath.join(this.dir, "journal.jsonl"), JSON.stringify({ at: new Date(), stage, paths }) + "\n", "a");
   }
 
   async replace(relative: string, expected: string | null, next: string | null) {
@@ -135,7 +136,7 @@ export class DiskStore implements BatchStore {
     if (currentText !== expected) throw new Error("内容已变化：" + relative);
     if (expected === null && next !== null) {
       // Publish the fully synced temporary file without overwriting any concurrent creation.
-      const temp = join(this.dir, randomUUID() + ".tmp");
+      const temp = nodePath.join(this.dir, randomUUID() + ".tmp");
       await durable(temp, next);
       const inode = (await fs.stat(temp, {bigint:true})).ino;
       await fs.link(temp, full);
@@ -145,7 +146,7 @@ export class DiskStore implements BatchStore {
       const inode = (await fs.stat(full, {bigint:true})).ino;
       if (!inode || this.created.get(relative) !== inode) throw new Error("无法确认文件归属。");
       // Quarantine rather than delete a new file during rollback.
-      const saved = join(this.dir, "rollback-" + randomUUID());
+      const saved = nodePath.join(this.dir, "rollback-" + randomUUID());
       await fs.rename(full, saved);
       if (await fs.readFile(saved, "utf8") !== expected) {
         await fs.link(saved, full);
@@ -164,11 +165,11 @@ export class DiskStore implements BatchStore {
 // Inspect only. Never replay paths or overwrite files from an untrusted on-disk manifest.
 export async function inspectBatch(host: Host, id: string) {
   if (!/^\d{8}-\d{6}-study-[a-f0-9-]{36}$/.test(id)) throw new Error("备份标识无效。");
-  const base = join(host.root, ".note-backups");
+  const base = nodePath.join(host.root, ".note-backups");
   await safeDirectory(base);
-  const dir = join(base, id);
+  const dir = nodePath.join(base, id);
   await safeDirectory(dir);
-  const manifest = join(dir, "manifest.json");
+  const manifest = nodePath.join(dir, "manifest.json");
   if (!(await fs.lstat(manifest)).isFile()) throw new Error("清单不是普通文件。");
   const data = JSON.parse(await fs.readFile(manifest, "utf8"));
   if (data.id !== id || !Array.isArray(data.entries)) throw new Error("备份清单不匹配。");
@@ -184,7 +185,7 @@ export async function inspectBatch(host: Host, id: string) {
 }
 
 export async function recentBatches(host: Host) {
-  const base = join(host.root, ".note-backups");
+  const base = nodePath.join(host.root, ".note-backups");
   if (!await stat(base)) return [];
   await safeDirectory(base);
   return (await fs.readdir(base, {withFileTypes:true}))

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
@@ -5,7 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createJiti } from "jiti";
 
-const jiti = createJiti(import.meta.url);
+const jiti = createJiti(import.meta.url, {
+	alias: { obsidian: fileURLToPath(new URL('./desktop-platform.mjs', import.meta.url)) },
+});
+await (await jiti.import('../src/study/desktop-runtime.ts')).desktop();
 const { DiskStore, inspectBatch, recentBatches } = await jiti.import("../src/study/writing/disk.ts");
 const { applyBatch } = await jiti.import("../src/study/writing/batch.ts");
 const changes = [

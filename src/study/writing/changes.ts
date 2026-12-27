@@ -1,5 +1,5 @@
 import { updateQuestion } from "../review";
-import { captureAnchor, resolveAnchor } from "../anchor";
+import { captureAnchor, resolveAnchor, sourceVersion } from "../anchor";
 import { previewLink, type Placement } from "../knowledge/placement";
 
 export interface Choice {
@@ -95,6 +95,9 @@ export async function planChanges(
     if (!choices[link.index]) throw new Error("链接目标已跳过，请重新选择原文操作。");
     const before = await read(source);
     if (before === null || !choices[link.index]) throw new Error("原文或链接目标不可用。");
+    if (link.anchor?.revision && link.anchor.revision !== await sourceVersion(before)) {
+      throw new Error("原文已变化，请保留草稿并重新选择原文。");
+    }
     const after = linkSource(before, source, link.anchor, choices[link.index].concept, link.explanation);
     changes.set(sourceKey, { path: source, role: "source", before, after });
   }

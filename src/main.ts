@@ -1,12 +1,11 @@
+import { desktop } from "./study/desktop-runtime";
+import { previewMobileNote } from "./study/mobile-draft";
+import { studyPanel } from "./study/mobile";
 import { mathGuide, formatMath } from "./study/math";
-import { addSelfTest, annotateQuestion, evidenceId, reviewContext } from "./study/review";
-import { inspectBatch, recentBatches } from "./study/writing/disk";
-import { vaultHost } from "./study/writing/save";
-import { addPlanPreview } from "./study/writing/preview";
 import { allowedFolders, placements, previewLink } from "./study/knowledge/placement";
 import { buildNoteIndex } from "./study/knowledge";
 import { branchEvidence, instructions, parseGaps, renderDraft, studyIntent } from "./study/extraction/draft";
-import { captureAnchor, readingAnchor, readingSelection, restoreInlineMath } from "./study/anchor";
+import { sourceVersion, captureAnchor, readingAnchor, readingSelection, restoreInlineMath } from "./study/anchor";
 import { markLearning } from "./study/session";
 // Modified for Study Companion: independent plugin identity and defaults.
 import {
@@ -694,7 +693,7 @@ const IMAGE_MIME_TYPES = {
 const DEFAULT_SETTINGS = {
   uiLanguage: "en",
   internalLinkOpenMode: "tab",
-  aiConversationOpenMode: "window",
+  aiConversationOpenMode: "sidebar",
   aiWebSearchEnabled: true,
   webSearchProvider: "disabled",
   webSearchExecutionMode: "independent" as WebSearchExecutionMode,
@@ -809,12 +808,12 @@ export default class AiReadingCompanionPlugin extends Plugin {
       },
     });
 
-    this.addCommand({
+    if (!this.isMobileApp()) this.addCommand({
       id: "resume-pending-study",
       name: "继续学习待理解的问题",
       callback: () => this.openStudyReview(),
     });
-    this.addCommand({
+    if (!this.isMobileApp()) this.addCommand({
       id: "review-study-backups",
       name: "检查学习笔记备份与中断状态",
       callback: async () => {
@@ -823,6 +822,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
         const body = modal.contentEl;
         modal.open();
         try {
+          const { vaultHost, recentBatches, inspectBatch } = await desktop();
           const host = vaultHost(this.app);
           const batches = await recentBatches(host);
           if (!batches.length) {
@@ -879,11 +879,9 @@ export default class AiReadingCompanionPlugin extends Plugin {
       },
     });
 
-    if (!this.isMobileApp()) {
-      const open = () => { void this.openStudyChat(); };
-      this.addRibbonIcon("messages-square", "打开学习对话", open)?.addClass("study-ribbon");
-      this.addCommand({ id: "open-study-chat", name: "打开学习对话", callback: open });
-    }
+    const openChat = () => { void this.openStudyChat(); };
+    this.addRibbonIcon("messages-square", "打开学习对话", openChat)?.addClass("study-ribbon");
+    this.addCommand({ id: "open-study-chat", name: "打开学习对话", callback: openChat });
     if (this.isMobileApp()) {
       this.addRibbonIcon(
         "message-circle-question",
@@ -894,6 +892,8 @@ export default class AiReadingCompanionPlugin extends Plugin {
   }
 
   onunload() {
+    this.mobilePanel?.destroy();
+    this.mobileChat?.unload();
     this.runController?.cancelAll("plugin_unloaded");
     if (this.sessionPersistTimer !== null) {
       window.clearTimeout(this.sessionPersistTimer);
@@ -1011,6 +1011,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
     }
     this.pendingSessionSnapshot = null;
     this.pendingSessionActiveId = null;
+    this.mobileChat?.clearLocalDataState();
     for (const leaf of
       this.app.workspace?.getLeavesOfType?.(AI_CHAT_VIEW_TYPE) || []) {
       if (leaf.view instanceof AiQuestionView) {
@@ -2740,6 +2741,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
         selection.quote = recovered;
       }
       const anchor = selection.discussionOnly ? null : readingAnchor(file.path, text, selection.quote, selection.block, selection.offset);
+      if (anchor && !this.isMobileApp()) anchor.revision = await sourceVersion(text);
       const headings = this.app.metadataCache.getFileCache(file)?.headings || [];
       const heading = anchor ? headings.filter(h => h.position.start.offset <= anchor.start).at(-1)?.heading : "";
       if (!anchor) new Notice("无法唯一定位 Markdown 原文，仍可提问，本次不提供原文替换。");
@@ -2752,10 +2754,9 @@ export default class AiReadingCompanionPlugin extends Plugin {
   }
 
   registerImageContextHandler(doc) {
-    this.registerDomEvent(doc, "mouseup", (event) => {
-      if (event.button !== 0 || !(event.target instanceof doc.defaultView.Node)) return;
+    const offerQuestion = (target: Node, x: number, y: number) => {
       const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-      if (view?.getMode() !== "preview" || !view.file || !view.containerEl.contains(event.target as Node)) return;
+      if (view?.getMode() !== "preview" || !view.file || !view.containerEl.contains(target)) return;
       const selection = readingSelection(doc, view.containerEl);
       if (!selection) return;
       const file = view.file;
@@ -2764,13 +2765,33 @@ export default class AiReadingCompanionPlugin extends Plugin {
       action.className = "study-reading-action";
       action.textContent = "向 AI 提问";
       setIcon(action.createSpan(), "sparkles");
-      action.style.left = Math.max(0, Math.min(event.clientX, doc.defaultView.innerWidth - 130)) + "px";
-      action.style.top = Math.max(0, event.clientY - 44) + "px";
+      action.style.left = Math.max(0, Math.min(x, doc.defaultView.innerWidth - 130)) + "px";
+      action.style.top = Math.max(0, y - 44) + "px";
       doc.querySelector(".study-reading-action")?.remove();
       doc.body.appendChild(action);
       action.onclick = () => { action.remove(); void this.openReadingQuestion(file, selection); };
       doc.defaultView.setTimeout(() => action.remove(), 7000);
+    };
+    this.registerDomEvent(doc, "mouseup", event => {
+      if (event.button === 0 && event.target instanceof doc.defaultView.Node)
+        offerQuestion(event.target as Node, event.clientX, event.clientY);
     }, true);
+    if (this.isMobileApp()) {
+      let timer: number;
+      this.registerDomEvent(doc, "selectionchange", () => {
+        doc.defaultView.clearTimeout(timer);
+        timer = doc.defaultView.setTimeout(() => {
+          const sel = doc.getSelection();
+          if (!sel?.rangeCount || sel.isCollapsed) { doc.querySelector(".study-reading-action")?.remove(); return; }
+          const range = sel.getRangeAt(0), rect = range.getBoundingClientRect();
+          offerQuestion(range.startContainer, rect.left, rect.top);
+        }, 220);
+      });
+      this.register(() => {
+        doc.defaultView.clearTimeout(timer);
+        doc.querySelector(".study-reading-action")?.remove();
+      });
+    }
     this.registerDomEvent(
       doc,
       "contextmenu",
@@ -3049,6 +3070,9 @@ export default class AiReadingCompanionPlugin extends Plugin {
       return;
     }
 
+    if (context.studyAnchor && !this.isMobileApp()) {
+      context.studyAnchor.revision = await sourceVersion(editor.getValue());
+    }
     await this.openStudyContext(context);
   }
 
@@ -3076,6 +3100,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
         };
         row.createEl("button", { text: "继续学习" }).onclick = async () => {
           try {
+            const { reviewContext } = await desktop();
             const info = reviewContext(await vault.read(file));
             if (info.status !== "pending") throw new Error("状态已变化，请重新打开列表。");
             const linked = info.concept ? metadataCache.getFirstLinkpathDest(info.concept, file.path) : null;
@@ -3096,16 +3121,40 @@ export default class AiReadingCompanionPlugin extends Plugin {
     modal.open();
   }
 
+  async getStudyView(reuse = false): Promise<AiQuestionView> {
+    const workspace = this.app.workspace;
+    const host = this.isMobileApp() && workspace.getMostRecentLeaf();
+    if (host) {
+      if (!this.mobileChat) {
+        const view = new AiQuestionView(host, this);
+        this.mobileChat = view;
+        this.mobilePanel = studyPanel(view.contentEl, Platform.isTablet);
+        view.load();
+        this.panelReady = view.onOpen();
+      }
+      try { await this.panelReady; }
+      catch (error) {
+        this.mobilePanel.destroy();
+        this.mobileChat.unload();
+        this.mobileChat = null;
+        throw error;
+      }
+      this.mobilePanel.show();
+      return this.mobileChat;
+    }
+    const existing = reuse && workspace.getLeavesOfType(AI_CHAT_VIEW_TYPE)[0];
+    const leaf = existing || await this.getAiConversationLeaf();
+    await leaf.loadIfDeferred();
+    if (!(leaf.view instanceof AiQuestionView)) throw new Error("无法打开学习对话。");
+    return leaf.view;
+  }
+
   async openStudyContext(context) {
     try {
-      const leaf = await this.getAiConversationLeaf();
-      await leaf.loadIfDeferred();
-      if (!(leaf.view instanceof AiQuestionView)) {
-        throw new Error("The AI conversation view did not load correctly.");
-      }
-      const view = leaf.view;
+      const view = await this.getStudyView();
       if (view.isRequesting) { new Notice("请先等待当前回答完成。"); return; }
-      const previous = context.reviewTurn && view.sessions.find(session =>
+      const evidenceId = context.reviewTurn && !this.isMobileApp() ? (await desktop()).evidenceId : null;
+      const previous = evidenceId && view.sessions.find(session =>
         session.messages.some(msg => evidenceId(session, msg.id) === context.reviewTurn));
       if (previous) {
         view.switchSession(previous.id);
@@ -3126,6 +3175,8 @@ export default class AiReadingCompanionPlugin extends Plugin {
         view.updateComposerState();
         view.syncActiveSession();
       }
+      if (view === this.mobileChat) return;
+      const leaf = view.leaf;
       await this.app.workspace.revealLeaf(leaf);
       this.app.workspace.setActiveLeaf(leaf, { focus: true });
     } catch (error) {
@@ -3140,13 +3191,12 @@ export default class AiReadingCompanionPlugin extends Plugin {
     try {
       const workspace = this.app.workspace;
       const file = workspace.getActiveFile();
-      const leaf = workspace.getLeavesOfType(AI_CHAT_VIEW_TYPE)[0] ?? await this.getAiConversationLeaf();
-      await leaf.loadIfDeferred();
-      const view = leaf.view as AiQuestionView;
+      const view = await this.getStudyView(true);
       if (!view.activeSession) await view.startSession({
         sourceFile: file?.path || "", sourceHeading: "自由提问", excerpt: "", lineRange: "—", images: [],
       });
-      await workspace.revealLeaf(leaf);
+      if (view === this.mobileChat) return;
+      await workspace.revealLeaf(view.leaf);
       view.questionEl?.focus();
     } catch (error) { new Notice(String(error)); }
     finally { this.openingChat = false; }
@@ -3166,7 +3216,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
       return leaf;
     }
 
-    const mode = this.settings.aiConversationOpenMode || "window";
+    const mode = this.settings.aiConversationOpenMode || "sidebar";
     if (mode === "sidebar") {
       return this.app.workspace.ensureSideLeaf(
         AI_CHAT_VIEW_TYPE,
@@ -5947,7 +5997,11 @@ class AiQuestionView extends ItemView {
           this.containerEl.win.focus();
           return;
         }
-        try { workspace.moveLeafToPopout(this.leaf, { size: { width: 1080, height: 820 } }); }
+        try {
+          workspace.moveLeafToPopout(this.leaf, { size: { width: 1080, height: 820 } });
+          this.plugin.settings.aiConversationOpenMode = "window";
+          void this.plugin.saveSettings().catch(() => new Notice("窗口偏好保存失败。"));
+        }
         catch { new Notice("无法打开独立窗口，已保留当前对话。"); }
       };
     }
@@ -7800,6 +7854,12 @@ class AiQuestionView extends ItemView {
       return;
     }
 
+    if (this.plugin.isMobileApp()) {
+      const question = this.getExcerptQuestionSummary();
+      previewMobileNote(this.app, this.context, question ? [{ role: "user", content: question }] : [],
+        "excerpt", draft, path => this.plugin.ensureParentFolder(path));
+      return;
+    }
     this.excerptSaveButton.disabled = true;
     this.excerptStatusEl.textContent = "Saving draft…";
     try {
@@ -7921,6 +7981,11 @@ class AiQuestionView extends ItemView {
     }
     try {
       const turns = branchEvidence(this.messages, endpoint);
+      if (this.plugin.isMobileApp()) {
+        previewMobileNote(this.app, session.context, turns, mark.status,
+          this.excerptEditorEl?.value.trim() || "", path => this.plugin.ensureParentFolder(path));
+        return;
+      }
       const source = session.context.sourceFile || "当前选区";
       const anchor = session.context.studyAnchor;
       const context = anchor ? {
@@ -7961,6 +8026,7 @@ class AiQuestionView extends ItemView {
       const generate = body.createEl("button", { text: "发送并生成两类草稿", cls: "mod-cta" });
       const feedback = body.createEl("p");
       generate.onclick = async () => {
+        const { annotateQuestion, evidenceId, addSelfTest, addPlanPreview } = await desktop();
         if (generate.disabled) return;
         generate.disabled = true;
         feedback.setText("正在整理…");
@@ -8089,7 +8155,7 @@ class AiQuestionView extends ItemView {
                 questionText: q.textContent, conceptText: k.textContent };
             });
           }
-          addPlanPreview(body, this.app, source, session.context.studyAnchor, gaps.map(gap => gap.concept), collect, gaps.map(gap => gap.clarification), render);
+          addPlanPreview(body, this.app, source, session.context.studyAnchor?.revision ? session.context.studyAnchor : null, gaps.map(gap => gap.concept), collect, gaps.map(gap => gap.clarification), render);
         } catch (error) {
           if (!controller.signal.aborted) {
             feedback.setText(error instanceof SyntaxError ? "模型未返回有效 JSON，请重试。" : String(error.message || error));
@@ -8148,7 +8214,7 @@ class AiQuestionView extends ItemView {
     const composer = panel.createDiv({ cls: "ai-agent-composer" });
     const actions = composer.createDiv({ cls: "study-outcomes study-progress" });
     const state = actions.createSpan({ attr: { "aria-live": "polite" } });
-    const preview = actions.createEl("button", { text: "整理草稿", attr: { type: "button" } });
+    const preview = actions.createEl("button", { text: this.plugin.isMobileApp() ? "保存草稿" : "整理草稿", attr: { type: "button" } });
     const updateLabel = () => {
       const session = this.activeSession;
       const endpoint = this.viewedMessageId ?? this.activePathMessageId;
@@ -8162,7 +8228,7 @@ class AiQuestionView extends ItemView {
     preview.addEventListener("click", () => this.previewStudyDraft());
     setIcon(preview.createSpan(), "notebook-pen");
     for (const [outcome, label] of [["understood", "我理解了"], ["pending", "暂未理解"]] as const) {
-      const button = actions.createEl("button", { text: label, attr: { type: "button", title: "标记当前消息并预览待发送内容，不写入笔记" } });
+      const button = actions.createEl("button", { text: label, attr: { type: "button", title: this.plugin.isMobileApp() ? "预览本地草稿" : "标记当前消息并预览待发送内容，不写入笔记" } });
       setIcon(button.createSpan(), outcome === "understood" ? "check" : "bookmark");
       button.addEventListener("click", () => {
         if (!this.markStudyOutcome(outcome)) {
@@ -8176,7 +8242,7 @@ class AiQuestionView extends ItemView {
     this.questionEl = composer.createEl("textarea", {
       cls: "ai-agent-composer-input",
       attr: {
-        placeholder: this.plugin.t(
+        placeholder: this.plugin.isMobileApp() ? (this.plugin.settings.uiLanguage === "zh-CN" ? "输入问题或继续追问…" : "Ask a question…") : this.plugin.t(
           "Ask about the passage or continue the previous answer…",
         ),
         "aria-label": "Enter a reading question",
@@ -8685,7 +8751,7 @@ class AiQuestionView extends ItemView {
         this.updateTurnCounter();
         this.updateEmptyState();
         this.updateComposerState();
-        this.questionEl.focus();
+        if (!this.plugin.isMobileApp()) this.questionEl.focus();
       }
     }
   }
@@ -9444,7 +9510,11 @@ class AiQuestionView extends ItemView {
       return;
     }
     this.contentEl.win.requestAnimationFrame(() => {
-      this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+      const list = this.messagesEl;
+      const last = list?.lastElementChild;
+      if (this.plugin.isMobileApp() && last?.hasClass("ai-agent-message-assistant")) {
+        list.scrollTop += last.getBoundingClientRect().top - list.getBoundingClientRect().top - 6;
+      } else if (list) list.scrollTop = list.scrollHeight;
     });
   }
 
@@ -9657,7 +9727,7 @@ class AiReadingCompanionSettingTab extends PluginSettingTab {
           });
       });
 
-    new Setting(containerEl)
+    if (!this.plugin.isMobileApp()) new Setting(containerEl)
       .setName(t("Conversation location"))
       .setDesc(
         t(
@@ -9668,7 +9738,7 @@ class AiReadingCompanionSettingTab extends PluginSettingTab {
         dropdown
           .addOption("window", t("Pop-out window"))
           .addOption("sidebar", t("Right sidebar"))
-          .setValue(this.plugin.settings.aiConversationOpenMode || "window")
+          .setValue(this.plugin.settings.aiConversationOpenMode || "sidebar")
           .onChange(async (value) => {
             this.plugin.settings.aiConversationOpenMode = value;
             await this.plugin.saveSettings();

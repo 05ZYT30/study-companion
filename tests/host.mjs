@@ -68,6 +68,16 @@ json(conf, 'community-plugins.json', ['study-companion']);
 json(conf, 'app.json', { livePreview: true, defaultViewMode: 'preview' });
 for (const f of ['main.js', 'styles.css', 'manifest.json'])
 	fs.copyFileSync(path.join(process.env.STUDY_TEST_PLUGIN_DIR || '.', f), path.join(plugin, f));
+const mobile = ['phone', 'tablet'].includes(process.env.STUDY_FORM);
+const tablet = process.env.STUDY_FORM === 'tablet';
+if (mobile) {
+	// Substitute only platform flags in the isolated host. Reject all Node imports.
+	const entry = path.join(plugin, 'main.js');
+	fs.writeFileSync(entry, '((require, Buffer, process)=>{\n' + fs.readFileSync(entry, 'utf8') +
+		'\n})(name=>{if(name!=="obsidian") throw Error("Unexpected mobile import: "+name);' +
+		'const api=require(name);return {...api,Platform:{...api.Platform,isMobile:true,isMobileApp:true,isDesktop:false,isDesktopApp:false,isPhone:' +
+		!tablet + ',isTablet:' + tablet + '}}});');
+}
 json(plugin, 'data.json', {
 	aiConversationOpenMode: 'sidebar',
 	langfuseEnabled: true,
@@ -162,10 +172,14 @@ try {
 			);
 		return result.value;
 	};
+	for(let i=0;i<60 && !await evaluate('window.app?.workspace?.layoutReady');i++) await delay(200);
 	const isolated =
 		(await evaluate('window.app?.vault?.adapter?.getBasePath()')) === vault;
 	report('isolated', isolated);
 	if (!isolated) throw Error('isolated vault unavailable');
+	await evaluate(`[...document.querySelectorAll(".modal button")].find(b=>b.textContent==="Trust author and enable plugins")?.click()`);
+	await delay(480);
+	await evaluate('app.workspace.leftSplit.collapse()');
 	report(
 		await evaluate(
 			"({plugin:!!app.plugins.plugins['study-companion'],ready:app.workspace.layoutReady})",
@@ -185,6 +199,107 @@ try {
 	const migrated = JSON.parse(fs.readFileSync(path.join(plugin, 'data.json'), 'utf8'));
 	assert.ok(!Object.keys(migrated).some(key => key.startsWith('langfuse')));
 	assert.equal(migrated.aiModel, 'fixture');
+	if (mobile) {
+		const width = tablet ? 1024 : 390, height = tablet ? 768 : 844;
+		const size = (w, h) => send('Emulation.setDeviceMetricsOverride', { width:w, height:h, deviceScaleFactor:1, mobile:false }, sessionId);
+		await size(width, height);
+		const ui = fn => evaluate('(' + fn.toString() + ')()');
+		const shot = async label => {
+			const result = await send('Page.captureScreenshot', {format:'png'}, sessionId);
+			fs.writeFileSync('dist/' + process.env.STUDY_FORM + '-' + label + '.png', Buffer.from(result.data,'base64'));
+		};
+		await delay(350);
+		const picked = await evaluate(`(async()=>{const p=[...document.querySelectorAll(".markdown-preview-view p")].find(x=>x.textContent.includes("这里需要"));if(!p)return "no p";const r=document.createRange(),text=p.firstChild;r.setStart(text,6);r.setEnd(text,8);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);await new Promise(resolve=>setTimeout(resolve,360));const btn=document.querySelector(".study-reading-action");btn?.click();return [sel.toString(),!!btn]})()`);
+		report('selected',picked);
+		assert.deepEqual(picked,['方差',true]);
+		await delay(500);
+		const rect = () => ui(()=>document.querySelector('.sc-panel')?.getBoundingClientRect().toJSON());
+		report('panel',await rect(),await ui(()=>[document.querySelector('.notice')?.innerText,document.querySelector('.sc-panel')?.innerText.slice(0,160)]));
+		assert.ok(await rect());
+		assert.equal(await ui(()=>window.app.plugins.plugins['study-companion'].mobileChat.context.excerpt),'方差');
+		const drag = async (sel,dx,dy) => {
+			const {x,y}=await evaluate('document.querySelector("'+sel+'").getBoundingClientRect().toJSON()');
+			report('hit',await evaluate('document.elementFromPoint('+(x+12)+','+(y+14)+')?.className'));
+			await send('Emulation.setTouchEmulationEnabled',{enabled:true},sessionId);
+			for(const [type,a,b] of [['touchStart',0,0],['touchMove',dx,dy],['touchEnd',dx,dy]]) {
+				await send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x+12+a,y:y+14+b}]},sessionId);
+				await delay(80);
+			}
+			report('after',await rect());
+		};
+		await shot("start");const start=await rect();
+		if(tablet){
+			await drag('.sc-grip',-120,20);
+			assert.ok((await rect()).x<start.x-100);
+			await drag('.sc-corner',64,32);
+			assert.ok((await rect()).width>start.width+50);
+		}else{
+			await drag('.sc-grip',0,-85);
+			assert.equal((await rect()).height,height);
+			await drag('.sc-grip',0,75);
+			assert.equal((await rect()).height,start.height);
+		}
+		await ui(async()=>{const v=window.app.plugins.plugins['study-companion'].mobileChat;v.questionEl.value='什么是方差？';await v.submitQuestion()});
+		await delay(400);
+		await shot('answer');
+		await ui(()=>{const input=document.querySelector('.sc-panel textarea.ai-agent-composer-input');input.value='保留我的输入';input.dispatchEvent(new Event('input'));getSelection().removeAllRanges()});
+		if(tablet) {
+			await ui(()=>document.querySelector('.markdown-preview-view p').dispatchEvent(new Event('scroll',{bubbles:true})));
+			assert.ok(await ui(()=>!document.querySelector('.sc-panel').hidden));
+			await ui(()=>document.querySelector('.markdown-preview-view p').click());
+		}
+		else await drag('.sc-grip',0,88);
+		assert.ok(await ui(()=>document.querySelector('.sc-panel').hidden));
+		await ui(()=>document.querySelector('.study-ribbon').click());
+		await delay(250);
+		assert.equal(await ui(()=>document.querySelector('.sc-panel:not([hidden]) .ai-agent-composer-input')?.value),'保留我的输入');
+		await size(375,510);
+		await delay(200);
+		assert.ok((await rect()).right<=376 && (await rect()).bottom<=511);
+		await shot('compact');
+		await size(width,height);
+		await delay(150);
+		await ui(()=>[...document.querySelectorAll('.study-progress button')].find(b=>b.textContent==='暂未理解').click());
+		await delay(250);
+		await shot('draft');
+		assert.ok(await ui(()=>document.querySelector('.sc-preview strong') && !!document.querySelector('.sc-preview .math-block')));
+		await ui(()=>{document.querySelector('.sc-edit').click();document.querySelector('.sc-note').value+='\n手动补充';document.querySelector('.sc-edit').click()});
+		await delay(160);
+		assert.ok(await ui(()=>document.querySelector('.sc-preview').innerText.includes('手动补充')));
+		const draft=await ui(()=>document.querySelector('.sc-note')?.value);
+		report('draft',draft);
+		assert.ok(draft?.includes('[[Reading]]') && draft.includes('什么是方差？') && draft.includes('**平方**'));
+		assert.ok(await ui(async()=>{
+			const vault=window.app.vault, create=vault.create;
+			try {
+				vault.create=async()=>{throw Error('fixture write failure')};
+				document.querySelector('.sc-save').click();
+				for(let i=0;i<40 && document.querySelector('.sc-save')?.disabled;i++) await new Promise(resolve=>setTimeout(resolve,50));
+				return document.querySelector('.sc-save')?.textContent==='重试保存' && document.querySelector('.sc-note').value.includes('手动补充');
+			} finally {vault.create=create}
+		}));
+		await ui(()=>{let b=document.querySelector('.sc-save');b.click();b.click()});
+		await delay(500);
+		const dir=path.join(vault,'Study drafts'),files=fs.readdirSync(dir);
+		assert.equal(files.length,1);
+		assert.equal(fs.readFileSync(path.join(dir,files[0]),'utf8').trim(),draft.trim());
+		assert.equal(fs.readFileSync(path.join(vault,'Reading.md'),'utf8'),'# 示例\n\n这里需要理解方差。\n');
+		await ui(()=>{
+			const input=document.querySelector('.sc-panel .ai-agent-excerpt-editor');
+			input.value='选定摘录';input.dispatchEvent(new Event('input'));
+			document.querySelector('.sc-panel .ai-agent-excerpt-save').click();
+		});
+		await delay(220);
+		const excerpt=await ui(()=>document.querySelector('.sc-note')?.value);
+		assert.ok(excerpt?.includes('选定摘录') && !excerpt.includes('**平方**'));
+		await ui(()=>document.querySelector('.sc-save').click());
+		await delay(420);
+		assert.equal(fs.readdirSync(dir).length,2);
+		await evaluate('app.plugins.disablePlugin("study-companion")');
+		assert.ok(await ui(()=>!document.querySelector('.sc-panel')));
+		report('mobile simulation passed',process.env.STUDY_FORM);
+	} else {
+
 	await evaluate('document.querySelector(".study-ribbon").click()');
 	await delay(450);
 	await evaluate('document.querySelector(".study-ribbon").click()');
@@ -658,6 +773,7 @@ try {
       return [stayed,leaf.view.containerEl.ownerDocument !== document, before === leaf.view.context.excerpt, count === leaf.view.sessions.length, w.getLeavesOfType('study-companion-chat').length];
     });
     report('popout',moved);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(plugin,'data.json'),'utf8')).aiConversationOpenMode,'window');
     assert.deepEqual(await tryLinks(), expected);
     report('sidebar and popout links verified');
     assert.deepEqual(moved,[true,true,true,true,1]);
@@ -665,6 +781,7 @@ try {
     assert.equal(fs.readFileSync(path.join(vault,'10 基础/方差的定义是什么.md'),'utf8'),revised);
     assert.equal(fs.readFileSync(path.join(vault,'Reading.md'),'utf8'),actual);
     report('editor and reading verified');
+	}
 } finally {
 	server.close();
 	if (child.exitCode === null) child.kill();

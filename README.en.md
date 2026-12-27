@@ -11,7 +11,7 @@ Select a passage in Obsidian, ask follow-up questions and turn the discussion in
 
 [05ZYT30](https://github.com/05ZYT30) independently maintains this fork. It adds learning outcomes, question and concept pages, reviewed links in the source text, backups and follow-up review. It also changes retrieval decisions and the sidebar. See [source provenance](UPSTREAM.md).
 
-**Obsidian desktop 1.11.4+** · [Releases](https://github.com/05ZYT30/study-companion/releases) · [Build and contribute](CONTRIBUTING.en.md) · [Apache 2.0](LICENSE)
+**Obsidian 1.11.4+** · [Releases](https://github.com/05ZYT30/study-companion/releases) · [Build and contribute](CONTRIBUTING.en.md) · [Apache 2.0](LICENSE)
 
 | While reading | What you can do |
 | --- | --- |
@@ -19,6 +19,20 @@ Select a passage in Obsidian, ask follow-up questions and turn the discussion in
 | You remember related material | Select a folder and let the model decide when to consult other Markdown notes |
 | You understand | Review the explanation, links and proposed edits before saving |
 | You need more time | Save a pending question and return for a self-test |
+
+### Using multiple devices (development build)
+
+| Device | How to use it |
+| --- | --- |
+| Windows | New configurations start in the right sidebar. Popping out a conversation remembers the window preference. Change the conversation location in settings to return to the sidebar. Existing preferences are preserved. |
+| iPhone | Select a passage in reading view and tap the AI action. Swipe the header up to expand or down to restore, then down again to hide. Short windows use the available height. |
+| iPad | Drag the title bar to move the panel and the bottom corner to resize it. Tap the note to hide the panel. Scrolling keeps the answer visible. |
+
+Use the conversation ribbon icon to resume and the history button to switch sessions. Mark your understanding, preview the draft, edit the Markdown if needed and confirm. The draft uses your curated excerpt if available or the latest response on the selected branch. Each save creates a Markdown file in `Study drafts/`. Retry failed writes without closing the dialog.
+
+Mobile drafts leave the source untouched. Your existing sync tool handles file transfers. A local save does not confirm delivery to another device. On desktop, select the passage again to work from a mobile draft. New desktop selections check the entire note before linking. If the text changes or a legacy chat lacks a revision, select the passage again.
+
+Mobile interactions have been simulated in the desktop host. Physical iOS and iPadOS devices remain unverified. Try the development build in a test vault first. Earlier releases may be desktop-only.
 
 <a id="guide-install"></a>
 

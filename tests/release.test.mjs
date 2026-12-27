@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { bundleText } from '../scripts/release-text.mjs';
 import { runInNewContext } from 'node:vm';
@@ -19,8 +18,7 @@ test('release pool round-trips translations, special characters and quoted API f
 	const mod = { exports: {} };
 	runInNewContext(output, {
 		module: mod,
-		require: createRequire(import.meta.url),
-		Buffer,
+		atob, TextDecoder,
 	});
 	assert.deepEqual(JSON.parse(JSON.stringify(mod.exports)), {
 		'stable-field': ['中文 77', '😀\n你好', translations],
@@ -42,4 +40,12 @@ test('only allow explicitly internal names, never host or study persistence fiel
 		assert.match(name, /^[a-zA-Z][a-zA-Z0-9]+$/);
 		assert.ok(!reserved.has(name) && !keys.has(name), name);
 	}
+});
+
+test('pooled property keys preserve optional chaining, method receivers and public keys', async () => {
+	const code = 'const item={longPublicProperty:9,readCurrentValue(){return this.longPublicProperty}};' +
+		'module.exports=[item?.readCurrentValue(),null?.readCurrentValue(),item.longPublicProperty++,item.longPublicProperty,item.readCurrentValue(),item.readCurrentValue(),item.readCurrentValue(),item];';
+	const mod = {exports:{}};
+	runInNewContext(await bundleText(code), {module: mod, atob, TextDecoder});
+	assert.deepEqual(JSON.parse(JSON.stringify(mod.exports)), [9,null,9,10,10,10,10,{longPublicProperty:10}]);
 });

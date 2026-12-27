@@ -1,8 +1,15 @@
+// Compare the complete note, including edits outside the local quote.
+export async function sourceVersion(text: string) {
+  const bytes = new TextEncoder().encode(text.replace(/\r\n/g, "\n"));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export function captureAnchor(path: string, source: string, start: number, end: number) {
   if (!path || !Number.isInteger(start) || !Number.isInteger(end) ||
       start < 0 || end > source.length || end <= start) return null;
   return {
-    path, start, end, quote: source.slice(start, end),
+    path, start, end, revision: undefined as string | undefined, quote: source.slice(start, end),
     before: source.slice(Math.max(0, start - 48), start),
     after: source.slice(end, end + 48),
   };

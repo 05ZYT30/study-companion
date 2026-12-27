@@ -42,6 +42,7 @@ const context = await esbuild.context({
 	],
 	format: 'cjs',
 	target: 'es2021',
+	supported: { 'dynamic-import': false },
 	// Keep localized UI strings as UTF-8 instead of expanding every CJK
 	// character to a six-byte JavaScript escape in the release bundle.
 	charset: 'utf8',

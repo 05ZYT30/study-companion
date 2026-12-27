@@ -1,3 +1,4 @@
+import { noteBudget, NOTE_TOOL } from "./retrieval-budget";
 import { desktop } from "./study/desktop-runtime";
 import { previewMobileNote } from "./study/mobile-draft";
 import { studyPanel } from "./study/mobile";
@@ -64,7 +65,6 @@ import {
 import type { ToolGrant } from "./tool-gateway";
 import {
   KnowledgeScopeRetriever,
-  MAX_KNOWLEDGE_RETRIEVAL_CALLS,
   findKnowledgeScopeForFile,
   normalizeKnowledgeScopePaths,
 } from "./knowledge-scope";
@@ -719,6 +719,9 @@ const DEFAULT_SETTINGS = {
   aiContextPanelWidth: 360,
   complexQuestionMode: "auto" as ComplexQuestionMode,
   localKnowledgeEnabled: true,
+  retrievalMode: "auto",
+  retrievalCalls: 0,
+  retrievalWindows: {},
   knowledgeScopePaths: [],
   webSourceInboxPath: "Study Companion/Web Sources",
   aiSystemPrompt:
@@ -3750,10 +3753,12 @@ export default class AiReadingCompanionPlugin extends Plugin {
         ? requestedKnowledgeScope
         : "";
     // Authorization grants tool access. Only an explicit request or model plan preloads notes.
+    const budget = noteBudget(this.settings.retrievalMode, this.settings.retrievalCalls, this.isMobileApp());
     const knowledgeRetriever = !focusedEdit && knowledgeScopePath
       ? new KnowledgeScopeRetriever({
           app: this.app,
           scopePath: knowledgeScopePath,
+          initialCharacters: this.isMobileApp() ? 3400 : 5400,
           currentFilePath: context.sourceFile,
           userQuestion: String(latestQuestion || ""),
           signal,
@@ -3975,7 +3980,7 @@ export default class AiReadingCompanionPlugin extends Plugin {
               : toolName === "SearchConversationHistory"
                 ? 2
                 : toolName === "RetrieveKnowledgeEvidence"
-                  ? MAX_KNOWLEDGE_RETRIEVAL_CALLS
+                  ? budget.calls
                   : 2,
         maxResultCharacters: MAX_WEB_TOOL_RESULT_CHARACTERS,
       };
@@ -3994,6 +3999,8 @@ export default class AiReadingCompanionPlugin extends Plugin {
       "- Evidence blocks labeled Identity: personal_knowledge are the user's own recorded understanding (user cognition). Use them to calibrate explanations and anticipate what the user already believes, but keep them distinct from the article's claims and never treat them alone as objective fact.",
       "- The block labeled 'Reader notes on this document' lists excerpts the user explicitly confirmed in earlier reading sessions (user cognition, dated). Reference them as what the user previously confirmed, keep them distinct from the current article text, and when one conflicts with the article, surface the conflict together with the note's date instead of silently following either side.",
       "- Distinguish 'my retrieval did not return it' from 'the notes do not cover it'. Retrieval may miss sections that exist. Only claim the notes lack a topic after a dedicated retrieval attempt for that exact topic, and phrase misses as 'I did not find' rather than 'there is none'.",
+      knowledgeRetriever ? "The note tool has a per-answer limit, not a billing quota. Search only for missing evidence, stop as soon as supported, and never claim a provider quota error. For incomplete evidence name the specific gaps. This tool reads Markdown, not project source files." : "",
+      knowledgeRetriever && budget.depth === "deep" ? "For multi-part research, investigate distinct missing details individually and cross-check relevant notes before synthesizing." : "",
       knowledgeRetriever ? "Use RetrieveKnowledgeEvidence when the conversation implies missing note evidence, even on a brief follow-up. Resolve the topic from prior turns. Skip retrieval for self-contained explanations or when asked not to search. Conversation history is not note evidence." : "",
       "- When the user refers to earlier turns and that content is not visible in the recent conversation, use SearchConversationHistory to recover it verbatim. Never reconstruct earlier content from memory — if the archive search fails, say plainly that you cannot find it.",
       "- Content you explicitly label as your own explanation, general knowledge, or inference is welcome and will not be counted against citation rules. Only text attributed to the notes/article must actually come from them.",
@@ -4045,7 +4052,9 @@ export default class AiReadingCompanionPlugin extends Plugin {
           : "disabled",
       knowledgeScopePath: knowledgeRetriever ? knowledgeScopePath : "",
       timeoutMs: DEFAULT_RUN_TIMEOUT_MS,
-      maxAgentToolRounds: MAX_AGENT_TOOL_ROUNDS,
+      maxAgentToolRounds: knowledgeRetriever ? budget.rounds : MAX_AGENT_TOOL_ROUNDS,
+      maxToolEvidenceCharacters: knowledgeRetriever ? budget.characters : undefined,
+      retrievalWindow: Number(this.settings.retrievalWindows?.[model] || 0),
       toolGrants: grants,
       runtimeTools,
       model: {
@@ -8409,6 +8418,14 @@ class AiQuestionView extends ItemView {
     const seconds = Math.max(0, Math.floor(event.elapsedMs / 1000));
     const elapsed = seconds ? ` · ${seconds}s` : "";
     const detailToolName = event.detail?.toolName;
+    if (detailToolName === NOTE_TOOL && event.detail?.limit) {
+      const d = event.detail;
+      const progress = this.messagesEl?.querySelector(".is-pending .ai-agent-thinking-text");
+      if (progress) progress.textContent =
+        (this.plugin.settings.uiLanguage === "zh-CN" ? "笔记检索" : "Note search") +
+        ` · ${Number(d.used)}/${Number(d.limit)} · ${Number(d.characters)}/${Number(d.budget)} ` +
+        (this.plugin.settings.uiLanguage === "zh-CN" ? "字符" : "chars");
+    }
     const toolName =
       typeof detailToolName === "string" ? detailToolName : "";
     const labels: Partial<Record<RunEvent["stage"], string>> = {
@@ -8855,6 +8872,41 @@ class AiQuestionView extends ItemView {
   }
 
   renderContextReceipt(message, card) {
+    const search = message.runPlan?.retrieval;
+    if (search && (search.used || search.limit)) {
+      const zh = this.plugin.settings.uiLanguage === "zh-CN";
+      const line = card.createDiv({ cls: "study-retrieval" });
+      line.createSpan({ text: (zh ? "笔记检索 " : "Note search ") +
+        `${search.used}/${search.max} · ${search.characters}/${search.budget} ` +
+        (zh ? "工具结果字符" : "tool result chars") +
+        (search.cached ? (zh ? " · 缓存 " : " · cached ") + search.cached : "") });
+      if (search.limit) {
+        const kind = search.limit === "calls" ? (zh ? "次数" : "call") :
+          search.limit === "rounds" ? (zh ? "轮数" : "round") : (zh ? "字符" : "text");
+        line.createSpan({ text: zh ? "本次回答已达" + kind + "上限" : "Per-answer " + kind + " limit reached" });
+        if (search.budget) {
+          const more = line.createEl("button", { text: zh ? "继续检索" : "Continue search" });
+          more.onclick = () => {
+            if (this.isRequesting || this.questionEl.value.trim()) {
+              new Notice(zh ? "请先完成当前提问或保存输入内容。" : "Finish your question or save your draft first.");
+              return;
+            }
+            if (!this.knowledgeScopePath || this.knowledgeScopePath !== message.runPlan.knowledgeScopePath) {
+              new Notice(zh ? "请先选择原来的笔记检索文件夹。" : "Select the original note folder first.");
+              return;
+            }
+            this.activePathMessageId = this.viewedMessageId = message.id;
+            this.updateCurrentPathWorkspace();
+            this.questionEl.value = zh ? "请继续检索笔记，只补充上一条回答中尚未核实的内容。重点查找：" :
+              "Continue searching notes for the missing evidence in your last answer. Focus on ";
+            this.resizeComposer();
+            this.updateComposerState();
+            this.syncActiveSession();
+            this.questionEl.focus();
+          };
+        }
+      }
+    }
     const receipt = message.contextReceipt;
     if (!receipt || !Array.isArray(receipt.sections)) {
       return;
@@ -9804,6 +9856,51 @@ class AiReadingCompanionSettingTab extends PluginSettingTab {
       });
 
     if (this.plugin.settings.localKnowledgeEnabled !== false) {
+      const settings = this.plugin.settings;
+      const zh = settings.uiLanguage === "zh-CN";
+      new Setting(containerEl)
+        .setName(zh ? "笔记检索深度" : "Note search depth")
+        .setDesc(zh ? "按需要检索。上限按每次回答计算，深度研究可能增加等待时间和模型费用。" :
+          "Search only as needed. Limits reset per answer. Deep research may take longer and increase model costs.")
+        .addDropdown(menu => menu
+          .addOption("quick", zh ? "快速 · 2 次" : "Quick · 2 calls")
+          .addOption("auto", zh ? "自动 · 12 次" : "Auto · 12 calls")
+          .addOption("deep", zh ? "深度研究 · 20 次" : "Deep research · 20 calls")
+          .setValue(settings.retrievalMode || "auto")
+          .onChange(async value => {
+            settings.retrievalMode = value;
+            await this.plugin.saveSettings();
+          }));
+      const numberField = (title: string, description: string, current: number,
+        min: number, max: number, store: (value: number) => void) => {
+        new Setting(containerEl).setName(title).setDesc(description).addText(text => {
+          const field = text.inputEl;
+          field.type = "number";
+          field.min = String(min);
+          field.max = String(max);
+          text.setPlaceholder(zh ? "默认" : "Default").setValue(current ? String(current) : "");
+          field.onchange = () => {
+            if (!field.validity.valid) {
+              field.value = current ? String(current) : "";
+              new Notice(zh ? "请输入范围内的整数。" : "Enter a whole number within range.");
+              return;
+            }
+            current = Number(field.value);
+            store(current);
+            void this.plugin.saveSettings();
+          };
+        });
+      };
+      numberField(zh ? "自定义检索次数" : "Custom search limit",
+        zh ? "1–24，优先于模式上限。留空恢复默认。" : "1–24. Overrides the mode limit. Clear to reset.",
+        settings.retrievalCalls, 1, 24, value => { settings.retrievalCalls = value; });
+      const name = settings.aiModel?.trim();
+      if (name) numberField(zh ? "模型上下文窗口" : "Model context window",
+        name + (zh ? " · 填写模型支持的 token 数，至少 4096。按剩余空间估算证据预算，留空使用设备默认值。" :
+          " · Tokens, at least 4096. Estimates evidence space after input. Leave blank for device defaults."),
+        settings.retrievalWindows?.[name], 4096, 10000000, value => {
+          settings.retrievalWindows = { ...settings.retrievalWindows, [name]: value };
+        });
       new Setting(containerEl)
         .setName(t("Allowed knowledge folders"))
         .setDesc(

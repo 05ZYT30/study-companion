@@ -118,6 +118,9 @@ function stableValue(value: unknown): unknown {
 }
 
 function invocationKey(name: string, arguments_: Record<string, unknown>) {
+  if (name === "RetrieveKnowledgeEvidence" && typeof arguments_.query === "string") {
+    return name + ":" + arguments_.query.trim().replace(/\s+/g, " ").toLowerCase();
+  }
   return `${name}:${JSON.stringify(stableValue(arguments_))}`;
 }
 
@@ -322,7 +325,11 @@ export class ToolGateway {
     throwIfAborted(signal, `The ${name} tool call was cancelled.`);
     this.callCounts.set(name, currentCalls + 1);
     const result = await raceWithAbort(
-      tool.execute(arguments_, { ...context, signal }),
+      tool.execute(arguments_, {
+        ...context, signal,
+        remainingCharacters: Math.min(grant.maxResultCharacters || Infinity,
+          this.maxTotalResultCharacters ? this.maxTotalResultCharacters - this.resultCharacters : Infinity),
+      }),
       signal,
       `The ${name} tool call was cancelled.`,
     );

@@ -178,6 +178,12 @@ Try answering “What is the population variance of equally likely values 1 and 
 
 ## Demo 2 · Context-aware retrieval
 
+**Note search depth** in Study Companion settings sets a ceiling per answer. Choose Quick (2 calls), Auto (default, 12) or Deep research (20). The model can finish early. Custom search limit overrides the preset with 1–24 calls. Clear it to reset. Repeated queries reuse results. Tool rounds and shared result characters are also bounded, with smaller character budgets on mobile.
+
+Try asking “Find separate TALENT references for reloading the encoder and using run_baseline_v2.py. Cite each note.” Search reads Markdown notes in the allowed folder, not Python source files. At the limit, select **Continue search**, add the missing keywords and send the follow-up. Each answer starts a fresh allowance. Additional model requests may cost more.
+
+Optionally enter the Model context window in tokens (at least 4096). The plugin remembers it by model name and adjusts the character budget after estimating input and reserving output space. Leave it blank for device defaults.
+
 1. Enable Allow folder-scoped retrieval. Enter `10 Basics` under Allowed knowledge folders. Use one vault-relative path per line. Leaving the list blank defaults to the source note's folder.
 2. Create `10 Basics/Export guide.md` containing “Our test project exports embeddings as JSONL. Each line holds a vector and its passage ID.”
 3. Start a conversation from a different note. Select `10 Basics` in the composer instead of the current-document-only option. Send these messages separately.

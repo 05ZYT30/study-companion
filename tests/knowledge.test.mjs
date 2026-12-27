@@ -36,3 +36,20 @@ test("no ambiguous auto-selection, collisions or path escapes", () => {
   assert.equal(targets[2].path, "20 AI/Variance.md");
   assert.deepEqual(placements("NUL", [], ["20 AI"], new Set()), []);
 });
+
+const { noteBudget, evidenceLimit } = await createJiti(import.meta.url).import("../src/retrieval-budget.ts");
+
+test("note search defaults, mobile limits and per-answer overrides", () => {
+  assert.deepEqual(noteBudget("auto", 0, false), { depth: "auto", calls: 12, rounds: 10, characters: 28000 });
+  assert.equal(noteBudget("quick", 25, true).calls, 2);
+  assert.equal(noteBudget("deep", 8, true).characters, 32000);
+  assert.equal(noteBudget("deep", 8, true).calls, 8);
+  assert.equal(noteBudget("unknown", 1.5, true).calls, 12);
+});
+
+test("evidence reserves context for the answer and bounds growth", () => {
+  assert.equal(evidenceLimit(28000, 0, 1000), 28000);
+  assert.equal(evidenceLimit(28000, 8192, 5000), 1144);
+  assert.equal(evidenceLimit(28000, 4096, 3000), 0);
+  assert.equal(evidenceLimit(28000, 128000, 1000), 56000);
+});

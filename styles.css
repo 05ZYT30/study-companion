@@ -3963,3 +3963,16 @@ mark.study-render :is(div,p) { display: inline; }
 .sc-preview h1 { font-size: 1.3em; }
 .sc-preview h2 { font-size: 1.1em; }
 .sc-edit { width: 100%; margin-bottom: 8px; }
+
+.study-retrieval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 0;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  border-top: 1px solid var(--background-modifier-border);
+}
+.study-retrieval button { color: var(--text-accent); }
+.is-mobile-layout .study-retrieval button { min-height: 40px; }

@@ -8,13 +8,10 @@ import {
   type KnowledgeIdentity,
 } from "./knowledge-identity";
 
-export const MAX_KNOWLEDGE_SEARCH_CALLS = 2;
-export const MAX_KNOWLEDGE_READ_CALLS = 2;
-export const MAX_KNOWLEDGE_RETRIEVAL_CALLS = 2;
 const MAX_READ_REFS = 3;
-const MAX_SCOPE_RESULTS = MAX_KNOWLEDGE_READ_CALLS * MAX_READ_REFS;
+const MAX_SCOPE_RESULTS = 6;
 const MAX_PASSAGE_CHARACTERS = 6000;
-const MAX_TOTAL_READ_CHARACTERS = 16000;
+
 const MAX_INDEX_FILES = 300;
 const MAX_INDEX_TOTAL_CHARACTERS = 2_000_000;
 const MAX_INDEX_CHARACTERS_PER_FILE = 24_000;
@@ -416,7 +413,7 @@ export class KnowledgeScopeRetriever {
   private passageCache = new Map<string, { block: string; evidenceKey: string }>();
   private emittedEvidenceKeys = new Set<string>();
   private emittedEvidenceTexts: string[] = [];
-  private totalReadCharacters = 0;
+  private readonly initialCharacters: number;
   private usedSources = new Map<
     string,
     {
@@ -432,10 +429,12 @@ export class KnowledgeScopeRetriever {
     app: App;
     scopePath: string;
     currentFilePath?: string;
+    initialCharacters?: number;
     userQuestion?: string;
     signal?: AbortSignal;
   }) {
     this.app = options.app;
+    this.initialCharacters = options.initialCharacters ?? 5400;
     this.scopePath = normalizedPath(options.scopePath);
     this.currentFilePath = normalizedPath(options.currentFilePath || "");
     this.userQuestion = String(options.userQuestion || "");
@@ -598,7 +597,7 @@ export class KnowledgeScopeRetriever {
     return results;
   }
 
-  async read(sourceRefs: string[]) {
+  async read(sourceRefs: string[], remaining = 16000) {
     const uniqueRefs = [...new Set(sourceRefs)].slice(0, MAX_READ_REFS);
     const blocks: string[] = [];
     for (const sourceRef of uniqueRefs) {
@@ -665,15 +664,20 @@ export class KnowledgeScopeRetriever {
       if (!passage || passage.score <= 0) {
         continue;
       }
-      const remaining = MAX_TOTAL_READ_CHARACTERS - this.totalReadCharacters;
-      if (remaining <= 0) {
-        break;
-      }
-      const content = passage.content.slice(0, remaining);
-      this.totalReadCharacters += content.length;
+      const evidenceKey = [reference.file.path, reference.mtime, passage.heading, contentFingerprint(passage.content)].join(":");
+      if (this.emittedEvidenceKeys.has(evidenceKey)) continue;
       const link = passage.heading
         ? `[[${reference.file.path}#${passage.heading}|${reference.file.basename} › ${passage.heading}]]`
         : `[[${reference.file.path}|${reference.file.basename}]]`;
+      const header = [
+        `Source: ${link}`, `Identity: ${reference.identity}`,
+        `Epistemic status: ${reference.epistemicStatus}`, "",
+      ].join("\n");
+      const separator = blocks.length ? 7 : 0;
+      const available = remaining - header.length - separator;
+      if (available < 1) break;
+      const block = header + passage.content.slice(0, available);
+      remaining -= block.length + separator;
       this.usedSources.set(reference.file.path, {
         path: reference.file.path,
         title: reference.file.basename,
@@ -681,18 +685,6 @@ export class KnowledgeScopeRetriever {
         identity: reference.identity,
         epistemicStatus: reference.epistemicStatus,
       });
-      const block = [
-        `Source: ${link}`,
-        `Identity: ${reference.identity}`,
-        `Epistemic status: ${reference.epistemicStatus}`,
-        content,
-      ].join("\n");
-      const evidenceKey = [
-        reference.file.path,
-        reference.mtime,
-        passage.heading,
-        contentFingerprint(content),
-      ].join(":");
       this.passageCache.set(sourceRef, { block, evidenceKey });
       if (!this.emittedEvidenceKeys.has(evidenceKey)) {
         this.emittedEvidenceKeys.add(evidenceKey);
@@ -719,7 +711,7 @@ export class KnowledgeScopeRetriever {
     if (!results.length) {
       return "";
     }
-    const evidence = await this.read(results.slice(0, 2).map((item) => item.sourceRef));
+    const evidence = await this.read(results.slice(0, 2).map((item) => item.sourceRef), this.initialCharacters);
     if (!evidence) {
       return "";
     }
@@ -765,7 +757,7 @@ export class KnowledgeScopeRetriever {
           function: {
             name: "RetrieveKnowledgeEvidence",
             description:
-              "Retrieve directly relevant passages from the already-authorized Obsidian folder (other Markdown notes, excluding the current file). Use it whenever the question depends on document content beyond the selected passage — including follow-up questions that change topic or need evidence not yet shown. Prefer one well-formed, self-contained query (resolve pronouns against the conversation); a second, different query is allowed when the evidence is clearly insufficient. Search and passage reading are completed together.",
+              "Retrieve directly relevant passages from the already-authorized Obsidian folder (other Markdown notes, excluding the current file). Use it whenever the question depends on document content beyond the selected passage — including follow-up questions that change topic or need evidence not yet shown. Start with a self-contained query. For missing facts, use distinct, focused follow-ups. Stop when answered or further searches add nothing. Search and passage reading are completed together.",
             parameters: {
               type: "object",
               properties: {
@@ -776,14 +768,14 @@ export class KnowledgeScopeRetriever {
             },
           },
         },
-        execute: async (arguments_) => {
+        execute: async (arguments_, context) => {
           const query = String(arguments_.query || "").trim();
           if (!query) {
             throw new Error("Local knowledge retrieval requires a query.");
           }
           const results = await this.search(query, MAX_READ_REFS);
           const evidence = results.length
-            ? await this.read(results.map((result) => result.sourceRef))
+            ? await this.read(results.map((result) => result.sourceRef), context?.remainingCharacters)
             : "";
           return {
             content:

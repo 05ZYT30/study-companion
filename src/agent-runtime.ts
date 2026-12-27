@@ -1,4 +1,5 @@
 export interface AgentToolExecutionContext {
+  remainingCharacters?: number;
   toolCallId: string;
   round: number;
   signal?: AbortSignal;
@@ -43,6 +44,7 @@ export interface AgentRuntimeEvent {
     | "tool_unavailable"
     | "runtime_complete";
   round: number;
+  lastToolRound?: boolean;
   toolName?: string;
   toolCallId?: string;
   arguments?: Record<string, any>;
@@ -141,7 +143,7 @@ export class AgentRuntime {
 
     for (let round = 0; round <= maxToolRounds; round += 1) {
       throwIfAborted(options.signal);
-      const toolDefinitions = [...toolRegistry.entries()]
+      const toolDefinitions = round >= maxToolRounds ? [] : [...toolRegistry.entries()]
         .filter(
           ([name, tool]) =>
             !unavailableTools.has(name) && tool.isAvailable?.() !== false,
@@ -251,6 +253,7 @@ export class AgentRuntime {
         });
         await options.onEvent?.({
           type: "tool_result",
+          lastToolRound: round + 1 >= maxToolRounds,
           round,
           toolName,
           toolCallId,
@@ -270,7 +273,7 @@ function unavailableResult(
 ): AgentToolExecutionResult {
   return {
     content: [
-      `${toolName} is unavailable for the remainder of this run because a tool budget was exhausted.`,
+      `${toolName} is unavailable for the remainder of this run because this answer reached a local tool limit (calls or returned text). This is not an account quota or billing error.`,
       "Do not request this tool again. Complete the answer using the selected passage, conversation, and evidence already returned by other tools. Clearly state any remaining uncertainty.",
     ].join(" "),
     artifacts: {

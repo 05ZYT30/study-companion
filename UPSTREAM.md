@@ -11,3 +11,5 @@ The reading sidebar uses compact answer actions and message-specific learning co
 Version 0.1.1 removes the upstream Langfuse client, its settings and trace hooks from model and tool calls.
 
 The development build adds ribbon and pop-out controls, context-sensitive editing prompts, clickable citations, math formatting, Markdown copying, rendered previews and timed save feedback.
+
+Study Companion adds per-answer note search presets, context-aware evidence limits, retrieval progress and editable follow-ups.

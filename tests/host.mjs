@@ -13,6 +13,18 @@ const server = http.createServer(async (req, res) => {
 	for await (const chunk of req) raw += chunk;
 	const body = JSON.parse(raw);
 	requests.push(body);
+	if (body.messages.some(m=>m.role==='user' && m.content?.includes?.('TALENT-FIXTURE'))) {
+		const index=body.messages.filter(m=>m.role==='tool').length;
+		const query=['alphaentry','betaload','gammarun','deltaexport'][index];
+		const canSearch=body.tools?.some(t=>t.function?.name==='RetrieveKnowledgeEvidence');
+		const message = canSearch && query ? {
+			role:'assistant',content:'',tool_calls:[{id:'note-'+index,type:'function',
+				function:{name:'RetrieveKnowledgeEvidence',arguments:JSON.stringify({query})}}],
+		} : {role:'assistant',content:'检索完成'};
+		res.writeHead(200, {'Content-Type':'application/json'});
+		res.end(JSON.stringify({choices:[{message,finish_reason:message.tool_calls?'tool_calls':'stop'}]}));
+		return;
+	}
 	const prompt = body.messages?.[0]?.content || '';
 	const content = JSON.stringify(body.messages).includes('KNN 排版测试') ? "参考点 $0,2,3$，查询点 $q=2.6$。\n\n```latex\n% 逐点距离\nd_1=|2.6-0|=2.6\\qquad\nd_2=|2.6-2|=0.6\\qquad\nd_3=|2.6-3|=0.4\n```\n\n排序\n\n$$d_3<d_2<d_1$$\n\n$k=1$：blue。\n\n$k=3$：red 两票，blue 一票，结果 red。" : prompt.includes('学习笔记编辑')
 		? JSON.stringify({
@@ -702,6 +714,49 @@ try {
     assert.doesNotMatch(JSON.stringify(edit.tools || []), /RetrieveKnowledgeEvidence/);
     assert.match(JSON.stringify(lookup.tools || []), /RetrieveKnowledgeEvidence/);
     report('focused edit and explicit search verified');
+    const studyRun = await ui(async () => {
+      const app = window.app;
+      const v = app.workspace.getLeavesOfType('study-companion-chat')[0].view;
+      const p = app.plugins.plugins['study-companion'];
+      const ctx = { sourceFile:'Reading.md',excerpt:'项目笔记' };
+      p.settings.complexQuestionMode='off';
+      for (const key of ['alphaentry','betaload','gammarun','deltaexport']) {
+        await app.vault.create('10 基础/'+key+'.md', '# '+key+'\n\n'+key+' reference '+key+'-verified');
+      }
+      const opts = {knowledgeScopePath:'10 基础'};
+      const progress=[];
+      const auto = await p.askAi(ctx,'TALENT-FIXTURE 请查阅项目笔记',[],true,false,
+        {...opts,emit:(_,d)=>{if(d?.limit) progress.push(d.used)}});
+      p.settings.retrievalMode='deep';
+      const deep = await p.askAi(ctx,'TALENT-FIXTURE 请查阅项目笔记',[],true,false,opts);
+      p.settings.retrievalMode='quick';
+      await v.startSession(ctx);
+      v.knowledgeScopePath=opts.knowledgeScopePath;
+      v.questionEl.value='TALENT-FIXTURE 请查阅项目笔记';
+      await v.submitQuestion();
+      const quick=v.messages.at(-1)?.runPlan?.retrieval;
+      const button=v.containerEl.querySelector('.study-retrieval button');
+      v.questionEl.value='未发送的问题';
+      button?.click();
+      const kept=v.questionEl.value==='未发送的问题';
+      v.questionEl.value='';
+      button?.click();
+      const followup=v.questionEl.value;
+      v.questionEl.value='';
+      p.settings.retrievalMode='auto';
+      p.settings.complexQuestionMode='auto';
+      return {auto:auto.runPlan?.retrieval,deep:deep.runPlan?.retrieval,quick,progress,kept,followup};
+    });
+    report('note search',studyRun);
+    assert.equal(studyRun.auto.used,4);
+    assert.equal(studyRun.auto.max,12);
+    assert.equal(studyRun.deep.max,20);
+    assert.equal(studyRun.quick.used,2);
+    assert.equal(studyRun.quick.limit,'calls');
+    assert.ok(studyRun.progress.includes(4) && studyRun.kept && /继续检索|Continue searching/.test(studyRun.followup));
+    const lookups=requests.filter(r=>r.messages.some(m=>m.role==='user' && m.content?.includes?.('TALENT-FIXTURE')));
+    assert.ok(lookups.some(r=>r.messages.filter(m=>m.role==='tool').length===4 &&
+      r.messages.some(m=>m.role==='tool' && m.content.includes('deltaexport-verified'))));
     const math = await ui(async () => {
       const a = window.app;
       const v = a.workspace.getLeavesOfType('study-companion-chat')[0].view;

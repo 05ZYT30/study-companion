@@ -1,3 +1,4 @@
+import { evidenceLimit, NOTE_TOOL } from "./retrieval-budget";
 import {
   AgentRuntime,
   type AgentRuntimeEvent,
@@ -75,6 +76,7 @@ export interface AskQuestionContextInput {
 }
 
 export interface AskQuestionUseCaseInput {
+  retrievalWindow?: number;
   mobile: boolean;
   apiProtocol: ModelApiProtocol;
   webSearchRoute: AgentRunPlan["webSearchRoute"];
@@ -288,11 +290,14 @@ export class AskQuestionUseCase {
       webSearchRoute: runPlan.webSearchRoute,
     });
     const messages = builtContext.messages;
+    const noteGrant = input.toolGrants.find(grant => grant.toolName === NOTE_TOOL);
+    const evidenceBudget = evidenceLimit(runPlan.maxToolEvidenceCharacters,
+      noteGrant ? input.retrievalWindow : 0, builtContext.receipt.estimatedInputTokens);
     const toolGateway = new ToolGateway({
-      tools: input.runtimeTools,
+      tools: evidenceBudget ? input.runtimeTools : [],
       grants: input.toolGrants,
       signal,
-      maxTotalResultCharacters: runPlan.maxToolEvidenceCharacters,
+      maxTotalResultCharacters: evidenceBudget,
     });
     const collectedSources = [...(input.initialSources || [])];
     const modelCallDiagnostics: ModelCallDiagnostic[] = [];
@@ -358,7 +363,22 @@ export class AskQuestionUseCase {
       collectedSources.push(...(response.sources || []));
       return response.assistantMessage;
     };
+    let atRoundLimit = false;
+    let hadNotes = false;
     const onRuntimeEvent = async (event: AgentRuntimeEvent) => {
+      if (event.type === "runtime_start") hadNotes = false;
+      if (event.lastToolRound && hadNotes) atRoundLimit = true;
+      if (event.toolName === NOTE_TOOL && noteGrant &&
+          (event.type === "tool_start" || event.type === "tool_result")) {
+        hadNotes = true;
+        const stats = toolGateway.getDiagnostics();
+        const used = stats.tools.find(tool => tool.toolName === NOTE_TOOL)?.successes || 0;
+        await emit(event.type === "tool_start" ? "executing_tool" : "calling_model", {
+          toolName: NOTE_TOOL, round: event.round, used, limit: noteGrant.maxCalls,
+          characters: stats.resultCharacters, budget: evidenceBudget,
+        });
+        return;
+      }
       if (event.type === "tool_start") {
         await emit("executing_tool", {
           toolName: event.toolName || "Tool",
@@ -526,12 +546,23 @@ export class AskQuestionUseCase {
       webSearchRoute: runPlan.webSearchRoute,
       knowledgeScopePath: runPlan.knowledgeScopePath,
       maxToolRounds: runPlan.maxToolRounds,
-      maxToolEvidenceCharacters: runPlan.maxToolEvidenceCharacters,
+      maxToolEvidenceCharacters: evidenceBudget,
       complexQuestionMode: input.complexQuestionMode,
       decomposedSubquestions:
         runtimeResult.decomposition?.subquestionCount || 0,
     };
     const toolDiagnostics = toolGateway.getDiagnostics();
+    if (noteGrant) {
+      const notes = toolDiagnostics.tools.find(tool => tool.toolName === NOTE_TOOL);
+      const used = notes?.successes || 0;
+      const textFull = toolDiagnostics.resultCharacters >= evidenceBudget;
+      const limit = textFull ? "characters" : used >= noteGrant.maxCalls ? "calls" :
+        atRoundLimit ? "rounds" : "";
+      assistantMessage.runPlan.retrieval = {
+        used, max: noteGrant.maxCalls, limit, cached: notes?.cacheHits || 0,
+        characters: toolDiagnostics.resultCharacters, budget: evidenceBudget,
+      };
+    }
     assistantMessage.runtimeMetrics = {
       rounds: runtimeResult.rounds,
       toolCalls: runtimeResult.toolRecords.length,

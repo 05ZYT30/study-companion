@@ -3,15 +3,21 @@
 English · [简体中文](README.md)
 
 **Contents**
-[Install](#guide-install) · [Models and keys](#guide-model) · [Web search](#guide-web) · [Provider recipes](#guide-providers) · [Study and save](#guide-study) · [Note retrieval](#guide-notes) · [Troubleshooting](#guide-faq) · [Privacy](#guide-privacy)
+[Screenshots](#screens) · [Devices](#devices) · [Install](#guide-install) · [Models and keys](#guide-model) · [Web search](#guide-web) · [Provider recipes](#guide-providers) · [Study and save](#guide-study) · [Note retrieval](#guide-notes) · [Troubleshooting](#guide-faq) · [Privacy](#guide-privacy)
 
 Select a passage in Obsidian, ask follow-up questions and turn the discussion into linked notes you can revisit.
 
-**Origin and contributors** — Study Companion is a derivative of [AI Reading Companion 1.2.1](https://github.com/antsally9-dev/ai-reading-companion/tree/11f96de27736ff3458015a65e589abd9260bb665), licensed under [Apache 2.0](LICENSE). Original author [antsally9-dev](https://github.com/antsally9-dev) is credited as an upstream contributor for the reading conversation, model integrations, folder retrieval and excerpt drafts.
+**Obsidian 1.11.4+** · [Download 0.2.0](https://github.com/05ZYT30/study-companion/releases/download/0.2.0/study-companion-0.2.0.zip) · [Build and contribute](CONTRIBUTING.en.md) · [Apache 2.0](LICENSE)
 
-[05ZYT30](https://github.com/05ZYT30) independently maintains this fork. It adds learning outcomes, question and concept pages, reviewed links in the source text, backups and follow-up review. It also changes retrieval decisions and the sidebar. See [source provenance](UPSTREAM.md).
+<a id="screens"></a>
 
-**Obsidian 1.11.4+** · [Releases](https://github.com/05ZYT30/study-companion/releases) · [Build and contribute](CONTRIBUTING.en.md) · [Apache 2.0](LICENSE)
+## Ask about a passage
+
+Select **variance** and ask why group B has a larger variance when both groups have the same mean. Compare each step in the sidebar with the table in your note.
+
+![Variance calculations in the Obsidian sidebar](assets/screenshots/desktop.png)
+
+*Captured in a local Obsidian test vault with sample notes and a simulated model response.*
 
 | While reading | What you can do |
 | --- | --- |
@@ -20,7 +26,9 @@ Select a passage in Obsidian, ask follow-up questions and turn the discussion in
 | You understand | Review the explanation, links and proposed edits before saving |
 | You need more time | Save a pending question and return for a self-test |
 
-### Using multiple devices (development build)
+<a id="devices"></a>
+
+## Desktop and mobile
 
 | Device | How to use it |
 | --- | --- |
@@ -32,13 +40,18 @@ Use the conversation ribbon icon to resume and the history button to switch sess
 
 Mobile drafts leave the source untouched. Your existing sync tool handles file transfers. A local save does not confirm delivery to another device. On desktop, select the passage again to work from a mobile draft. New desktop selections check the entire note before linking. If the text changes or a legacy chat lacks a revision, select the passage again.
 
-Mobile interactions have been simulated in the desktop host. Physical iOS and iPadOS devices remain unverified. Try the development build in a test vault first. Earlier releases may be desktop-only.
+<p align="center">
+  <img src="assets/screenshots/phone.png" width="24%" alt="Phone drawer simulation">
+  <img src="assets/screenshots/tablet.png" width="70%" alt="Tablet panel simulation">
+</p>
+
+**Mobile preview.** These layouts were tested with simulated touch input in desktop Obsidian. Native keyboards, selection menus and safe areas still need testing on iPhone and iPad. Try a test vault first.
 
 <a id="guide-install"></a>
 
 ## Install
 
-1. Download an installable ZIP such as `study-companion-0.1.1.zip` from [Releases](https://github.com/05ZYT30/study-companion/releases). GitHub's Source code archives require a build. If there is no release yet, [build locally](CONTRIBUTING.en.md).
+1. [Download 0.2.0](https://github.com/05ZYT30/study-companion/releases/download/0.2.0/study-companion-0.2.0.zip) or select the plugin ZIP from [Releases](https://github.com/05ZYT30/study-companion/releases). GitHub source archives require a build.
 2. Extract into `.obsidian/plugins/` in a test vault. Check for an extra nested folder.
 
 ```text
@@ -48,7 +61,7 @@ Mobile interactions have been simulated in the desktop host. Physical iOS and iP
 └── styles.css
 ```
 
-3. Restart Obsidian, allow community plugins under Settings → Community plugins and enable Study Companion. To update, disable it first, replace the three files above and keep your configuration.
+3. Restart Obsidian, allow community plugins under Settings → Community plugins and enable Study Companion. To update, disable it first, replace the three files above and keep your existing `data.json` and settings.
 
 <a id="guide-model"></a>
 
@@ -119,7 +132,7 @@ This version recognizes existing top-level folders listed in backticks under tha
 
 ### 2. Ask and follow up
 
-In the development build, use 打开学习对话 in the ribbon or command palette to open chat without a selection. Pop out the current chat from the sidebar header. Follow verified note links to the source or use 复制 Markdown to copy the answer with its math delimiters.
+Use 打开学习对话 in the ribbon or command palette to open chat without a selection. Pop out the current chat from the sidebar header. Follow verified note links to the source or use 复制 Markdown to copy the answer with its math delimiters.
 
 Create `Reading.md` with “I need to understand variance.” Select “variance” and click the reading-mode AI action or use the command palette in editing mode.
 
@@ -151,7 +164,9 @@ For a concept named Variance, the proposed edit might look like this.
 | `10 Basics/What is variance.md` | Question, explanation, status and review history |
 | `10 Basics/Variance.md` | Definition, worked calculation and self-test |
 
-The development build renders math in the review dialog. Inspect the raw payload or switch between rendered file changes and Markdown. For formula errors, locate the draft line, edit it under 修正草稿内容与公式 and preview again. The footer shows progress. Hover over it for timings.
+The plugin renders math in the review dialog. Inspect the raw payload or switch between rendered file changes and Markdown. For formula errors, locate the draft line, edit it under 修正草稿内容与公式 and preview again. The footer shows progress. Hover over it for timings.
+
+![Review the proposed knowledge and question notes](assets/screenshots/review.png)
 
 ### 4. Return to a pending question
 
@@ -192,6 +207,10 @@ The model can call the retrieval tool when needed. For follow-ups, the plugin al
 <a id="guide-privacy"></a>
 
 ## Data and license
+
+**Origin and contributors** — Study Companion is a derivative of [AI Reading Companion 1.2.1](https://github.com/antsally9-dev/ai-reading-companion/tree/11f96de27736ff3458015a65e589abd9260bb665), licensed under [Apache 2.0](LICENSE). Original author [antsally9-dev](https://github.com/antsally9-dev) is credited as an upstream contributor for the reading conversation, model integrations, folder retrieval and excerpt drafts.
+
+[05ZYT30](https://github.com/05ZYT30) independently maintains this fork. It adds learning outcomes, question and concept pages, reviewed links in the source text, backups and follow-up review. It also changes retrieval decisions and the sidebar. See [source provenance](UPSTREAM.md).
 
 - The plugin is free. In-app AI chat and drafting require a working model endpoint. DeepSeek, OpenAI, Kimi Coding, GLM Coding Plan, Volcengine Ark or your custom endpoint may require an account, payment or an API key. Model credits are not included.
 - Model requests can include selections, surrounding text, selected images, conversation history, confirmed preferences and retrieved passages. With folder retrieval enabled, excerpts may be sent without an explicit search prompt. Choose the current-document-only option to exclude other notes.

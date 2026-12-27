@@ -3,15 +3,21 @@
 简体中文 · [English](README.en.md)
 
 **快速导航**
-[安装](#guide-install) · [模型与密钥](#guide-model) · [联网搜索](#guide-web) · [常见模型搭配](#guide-providers) · [学习与保存](#guide-study) · [笔记检索](#guide-notes) · [排错](#guide-faq) · [隐私](#guide-privacy)
+[界面预览](#screens) · [多设备使用](#devices) · [安装](#guide-install) · [模型与密钥](#guide-model) · [联网搜索](#guide-web) · [常见模型搭配](#guide-providers) · [学习与保存](#guide-study) · [笔记检索](#guide-notes) · [排错](#guide-faq) · [隐私](#guide-privacy)
 
 在 Obsidian 里选中一句没读懂的话，围绕它追问，再把讨论整理成能从原文跳转、能继续复习的笔记。
 
-**项目来源与贡献者**　Study Companion 是 [antsally9-dev](https://github.com/antsally9-dev) 开发的 [AI Reading Companion 1.2.1](https://github.com/antsally9-dev/ai-reading-companion/tree/11f96de27736ff3458015a65e589abd9260bb665) 的衍生插件，采用 [Apache 2.0](LICENSE) 许可。原作者 antsally9-dev 是本项目的上游代码贡献者，阅读对话、模型接入、文件夹检索和摘录草稿沿用其工作。
+**Obsidian 1.11.4+** · [下载 0.2.0](https://github.com/05ZYT30/study-companion/releases/download/0.2.0/study-companion-0.2.0.zip) · [贡献与构建](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
-[05ZYT30](https://github.com/05ZYT30) 独立维护本分支，新增理解状态、问题页与知识页整理、原文双链预览、备份和复习，并调整了检索决策和侧栏。详见[源码来源与改动](UPSTREAM.zh-CN.md)。
+<a id="screens"></a>
 
-**Obsidian 1.11.4+** · [下载版本](https://github.com/05ZYT30/study-companion/releases) · [贡献与构建](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+## 边读边问
+
+选中「方差」，问一句「两组均值相同，为什么 B 组的方差更大？」左边保留原文和表格，右边可以对照每一步计算继续追问。
+
+![Obsidian 侧栏对照原文解释方差并渲染公式](assets/screenshots/desktop.png)
+
+*截图来自本地 Obsidian 隔离测试库，笔记和模型回复均为演示内容。*
 
 | 阅读时遇到的情况 | 可以怎么做 |
 | --- | --- |
@@ -20,7 +26,9 @@
 | 已经理解 | 整理问题和知识点，检查双链与原文变更后保存 |
 | 还没理解 | 保存为待理解问题，以后恢复讨论并自测 |
 
-### 多设备使用（开发版）
+<a id="devices"></a>
+
+## 桌面与移动端
 
 | 设备 | 如何使用 |
 | --- | --- |
@@ -32,13 +40,18 @@
 
 移动端不修改原笔记。文件传输由你现有的同步工具负责，本地保存成功不表示其他设备已收到。桌面端需要重新选中原文才能整理移动端草稿中的内容。新选区会核对整篇笔记的版本，内容发生变化时须重新选取。旧对话缺少版本信息时不能直接改写原文。
 
-移动端功能已在桌面宿主模拟测试，尚未在 iOS 和 iPadOS 真机验证。请先在测试库中试用开发构建。已发布的旧安装包可能仅支持桌面。
+<p align="center">
+  <img src="assets/screenshots/phone.png" width="24%" alt="手机抽屉模拟">
+  <img src="assets/screenshots/tablet.png" width="70%" alt="平板浮窗模拟">
+</p>
+
+**移动端为预览功能。** 上图为桌面 Obsidian 中的手机和平板触控模拟。iPhone、iPad 真机的键盘、选区菜单与屏幕安全区仍待验证，建议先在测试库试用。
 
 <a id="guide-install"></a>
 
 ## 安装
 
-1. 在 [Releases](https://github.com/05ZYT30/study-companion/releases) 选择一个版本，下载例如 `study-companion-0.1.1.zip` 的安装包。GitHub 自动生成的 Source code 是源码，若还没有发布版本，可按[构建说明](CONTRIBUTING.md)自行打包。
+1. [下载 0.2.0](https://github.com/05ZYT30/study-companion/releases/download/0.2.0/study-companion-0.2.0.zip)，或从 [Releases](https://github.com/05ZYT30/study-companion/releases) 的 Assets 选择 `study-companion-0.2.0.zip`。GitHub 自动生成的 Source code 压缩包需要自行构建。
 2. 解压到测试库的 `.obsidian/plugins/`。检查目录层级，确保没有多套一层文件夹。
 
 ```text
@@ -48,7 +61,7 @@
 └── styles.css
 ```
 
-3. 重启 Obsidian，在「设置 → 第三方插件」中允许第三方插件并启用 Study Companion。更新前先停用插件，替换上面三个文件，保留自己的配置。
+3. 重启 Obsidian，在「设置 → 第三方插件」中允许第三方插件并启用 Study Companion。更新前先停用插件，替换上面三个文件，保留原有的 `data.json` 和其他配置。
 
 <a id="guide-model"></a>
 
@@ -119,7 +132,7 @@
 
 ### 2. 选中并追问
 
-开发版也可以点击左侧功能区的「打开学习对话」，或从命令面板打开。侧栏标题处的弹出按钮可以把当前对话移到独立窗口。点击已核实的笔记引用跳回原文，使用「复制 Markdown」保留公式源码。
+也可以点击左侧功能区的「打开学习对话」，或从命令面板打开。侧栏标题处的弹出按钮可以把当前对话移到独立窗口。点击已核实的笔记引用跳回原文，使用「复制 Markdown」保留公式源码。
 
 新建 `阅读.md`，写入「这里需要理解方差。」选中「方差」，在阅读模式点击「向 AI 提问」，或在编辑模式通过命令面板运行提问命令。
 
@@ -151,7 +164,9 @@
 | `10 基础/方差的定义是什么.md` | 当时的疑问、解释、理解状态和复习记录 |
 | `10 基础/Variance.md` | 总体方差定义、计算例题和迁移自测 |
 
-开发版的核对窗口支持渲染公式、查看原始发送数据，以及切换变更预览和源码。若保存提示公式错误，按文件名和草稿行号检查「修正草稿内容与公式」，再重新预览。底部显示保存阶段，悬停可查看耗时。
+核对窗口支持渲染公式、查看原始发送数据，以及切换变更预览和源码。若保存提示公式错误，按文件名和草稿行号检查「修正草稿内容与公式」，再重新预览。底部显示保存阶段，悬停可查看耗时。
+
+![保存前核对知识页与问题页的变更预览](assets/screenshots/review.png)
 
 ### 4. 继续没学完的问题
 
@@ -192,6 +207,10 @@
 <a id="guide-privacy"></a>
 
 ## 数据与许可
+
+**项目来源与贡献者**　Study Companion 是 [antsally9-dev](https://github.com/antsally9-dev) 开发的 [AI Reading Companion 1.2.1](https://github.com/antsally9-dev/ai-reading-companion/tree/11f96de27736ff3458015a65e589abd9260bb665) 的衍生插件，采用 [Apache 2.0](LICENSE) 许可。原作者 antsally9-dev 是本项目的上游代码贡献者，阅读对话、模型接入、文件夹检索和摘录草稿沿用其工作。
+
+[05ZYT30](https://github.com/05ZYT30) 独立维护本分支，新增理解状态、问题页与知识页整理、原文双链预览、备份和复习，并调整了检索决策和侧栏。详见[源码来源与改动](UPSTREAM.zh-CN.md)。
 
 - 插件免费。内置 AI 问答与整理需要可用的模型接口。DeepSeek、OpenAI、Kimi Coding、GLM Coding Plan、火山方舟或自定义接口可能要求注册、付费或提供 API 密钥。插件不提供模型额度。
 - 模型请求可能包含选区、上下文、所选图片、对话、已确认的偏好和检索到的笔记片段。启用文件夹检索后，无需明确要求搜索就可能发送相关片段。使用「仅当前文档」可排除其他笔记。

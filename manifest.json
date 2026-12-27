@@ -1,7 +1,7 @@
 {
   "id": "study-companion",
   "name": "Study Companion",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "minAppVersion": "1.11.4",
   "description": "Ask AI about selected passages, turn discussions into linked Markdown notes, and revisit unresolved questions.",
   "author": "Study Companion contributors",
